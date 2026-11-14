@@ -95,13 +95,13 @@ export default function Devices() {
             </View>
           ))}
           <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.line, paddingBottom: 6 }}>
-            {['Day', 'Steps', 'Rest HR', 'Sleep', 'SpO2'].map(x => <Text key={x} style={[type.label, { color: colors.muted, flex: 1 }]}>{x}</Text>)}
+            {['Day', 'Steps', 'Heart', 'Sleep', 'SpO2'].map(x => <Text key={x} style={[type.label, { color: colors.muted, flex: 1 }]}>{x}</Text>)}
           </View>
           {last.map(d => (
             <View key={d.date} style={{ flexDirection: 'row' }}>
               <Text style={[type.small, { color: colors.ink, flex: 1 }]}>{d.date.slice(5)}</Text>
               <Text style={[type.small, { color: colors.ink, flex: 1 }]}>{d.steps != null ? Math.round(d.steps).toLocaleString() : '–'}</Text>
-              <Text style={[type.small, { color: colors.ink, flex: 1 }]}>{fmt(d.hr_resting)}</Text>
+              <Text style={[type.small, { color: colors.ink, flex: 1 }]}>{fmt(d.hr_resting ?? d.hr_avg)}</Text>
               <Text style={[type.small, { color: colors.ink, flex: 1 }]}>{fmt(d.sleep_h, ' h')}</Text>
               <Text style={[type.small, { color: colors.ink, flex: 1 }]}>{d.spo2_avg != null ? `${d.spo2_avg}%` : '–'}</Text>
             </View>

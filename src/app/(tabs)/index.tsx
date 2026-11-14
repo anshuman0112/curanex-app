@@ -91,7 +91,7 @@ export default function HomeScreen() {
           {watchDay ? (
             <>
               <Stat icon={<Dumbbell size={18} color={colors.accent} />} label={`Steps · ${watchDay.date.slice(5)}`} value={watchDay.steps != null ? Math.round(watchDay.steps).toLocaleString() : '–'} unit="/ 8,000" progress={(watchDay.steps ?? 0) / 8000} onPress={() => router.push('/devices')} />
-              <Stat icon={<Drop size={18} color={colors.accent} />} label="Resting heart rate" value={watchDay.hr_resting != null ? `${Math.round(watchDay.hr_resting)}` : '–'} unit="bpm" progress={watchDay.hr_resting ? 1 : 0} onPress={() => router.push('/devices')} />
+              <Stat icon={<Drop size={18} color={colors.accent} />} label={watchDay.hr_resting != null ? 'Resting heart rate' : 'Heart rate (avg)'} value={(watchDay.hr_resting ?? watchDay.hr_avg) != null ? `${Math.round((watchDay.hr_resting ?? watchDay.hr_avg)!)}` : '–'} unit="bpm" progress={(watchDay.hr_resting ?? watchDay.hr_avg) ? 1 : 0} onPress={() => router.push('/devices')} />
               <Stat icon={<Sparkle size={18} color={colors.accent} />} label="Sleep" value={watchDay.sleep_h != null ? `${watchDay.sleep_h}` : '–'} unit="h / 7" progress={(watchDay.sleep_h ?? 0) / 7} onPress={() => router.push('/devices')} />
               <Stat icon={<Shield size={18} color={colors.accent} />} label="Oxygen (SpO2)" value={watchDay.spo2_avg != null ? `${watchDay.spo2_avg}` : '–'} unit="%" progress={(watchDay.spo2_avg ?? 0) / 100} onPress={() => router.push('/devices')} />
             </>
