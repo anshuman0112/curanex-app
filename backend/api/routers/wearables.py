@@ -139,7 +139,7 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
             sps = st["spo2"].setdefault(today, []); sps.append(got["spo2"])
             row["spo2_min"], row["spo2_avg"] = round(min(sps)), round(sum(sps) / len(sps))
         if "steps" in got:
-            row["steps"] = max(row.get("steps", 0), got["steps"])  # today's total only grows
+            row["steps"] = got["steps"]  # the Shortcut sends the whole day's total each time: the newest reading wins
         for k, out in (("resting_hr", "hr_resting"), ("sleep_h", "sleep_h"), ("hrv_ms", "hrv_ms"), ("active_kcal", "kcal_active"), ("weight_kg", "weight_kg")):
             if k in got:
                 row[out] = got[k]

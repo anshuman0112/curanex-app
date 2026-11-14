@@ -79,7 +79,7 @@ def test_live_readings_from_shortcut(client):
     client.post("/v1/wearables/live", json={"key": key, "heart_rate": 110, "spo2": 0.89, "steps": 3000}, )
     s = client.get("/v1/wearables/state", headers=headers).json()
     day = s["days"][-1]
-    assert day["hr_avg"] == 91 and day["hr_max"] == 110 and day["spo2_min"] == 89 and day["steps"] == 4200  # steps never go down
+    assert day["hr_avg"] == 91 and day["hr_max"] == 110 and day["spo2_min"] == 89 and day["steps"] == 3000  # newest total wins
     assert s["alerts"][0]["level"] == "urgent"
     new_key = client.post("/v1/wearables/device-key", headers=headers).json()["key"]
     assert client.post("/v1/wearables/live", json={"key": key, "heart_rate": 70}).status_code == 403  # old key stops working
@@ -108,7 +108,7 @@ def test_steps_given_as_many_samples_are_added_up(client):
     r = client.post("/v1/wearables/live", json={"key": key, "steps": "120\n85\n300\n1,200", "heart_rate": 70}).json()
     assert r["live"]["steps"] == 1705
     client.post("/v1/wearables/live", json={"key": key, "steps": [500, "400 count", 100]})
-    assert client.get("/v1/wearables/state", headers=headers).json()["days"][-1]["steps"] == 1705  # the day total never goes down
+    assert client.get("/v1/wearables/state", headers=headers).json()["days"][-1]["steps"] == 1000  # the newest total wins (it may be lower than before, e.g. after a Source filter)
     r = client.post("/v1/wearables/live", json={"key": key, "steps": 3000}).json()
     assert r["live"]["steps"] == 3000
 
