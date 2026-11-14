@@ -121,6 +121,9 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
             v *= 100  # Apple Health stores 0.97
         if v is not None and lo <= v <= hi:
             got[k] = round(v, 1)
+    if "steps" in got and isinstance(body.get("steps"), str):  # diagnostics: how many step records the Shortcut sent and what they look like
+        vals = re.findall(r"-?\d+(?:\.\d+)?", body["steps"])
+        log.info("wearables_steps_samples", count=len(vals), total=got["steps"], first=vals[:30])
     if not got:
         # say which fields arrived and why none was usable (field names and shapes only, never the key)
         seen = {k: ("empty" if body.get(k) in (None, "", [], {}) else f"{type(body.get(k)).__name__}, {len(str(body.get(k)))} chars")
