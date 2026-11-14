@@ -19,6 +19,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         return super().send_head()
 
+    def end_headers(self):
+        # the page itself must never be cached, so phones always load the newest build (bundles have hashed names)
+        if not self.path.startswith("/_expo/") and not self.path.startswith("/assets/"):
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        super().end_headers()
+
     # ---- /api proxy ----
     def _proxy(self) -> None:
         path = self.path[len("/api"):] or "/"
