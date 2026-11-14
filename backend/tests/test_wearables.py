@@ -140,3 +140,15 @@ def test_heart_rate_list_gives_the_days_average_min_and_max(client):
     assert day["hr_avg"] == 78 and day["hr_max"] == 99 and day["spo2_min"] == 95
     client.post("/v1/wearables/live", json={"key": key, "heart_rate": nl.join(["70", "72"])})  # a later list replaces the day's readings
     assert client.get("/v1/wearables/state", headers=headers).json()["days"][-1]["hr_avg"] == 71
+
+
+def test_readings_come_back_after_a_server_restart(client):
+    from unittest.mock import patch
+    from api.routers import wearables as w
+    from tests.test_auth_records import signup
+    w.LIVE.clear()  # like a restart: memory is empty
+    headers, _ = signup(client, "restart@watch.test", "patient")
+    saved = [{"days": [{"date": "2026-11-14", "steps": 348, "hr_avg": 81}], "live": {"heart_rate": 75, "spo2": 98, "steps": 348}}]
+    with patch("api.cloud.rows", return_value=saved):
+        s = client.get("/v1/wearables/state", headers=headers).json()
+    assert s["live"]["heart_rate"] == 75 and s["days"][0]["hr_avg"] == 81

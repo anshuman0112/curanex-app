@@ -103,6 +103,21 @@ def _numbers(v, lo: float, hi: float) -> list[float]:
     return [n for n in raw if n is not None and lo <= n <= hi]
 
 
+def _restore(user_id: int) -> None:
+    """After a server restart the in-memory readings are empty: reload the user's latest saved record from their cloud folder."""
+    if user_id in LIVE:
+        return
+    try:
+        rows = cloud.rows("vitals", user_id, 1)
+    except Exception:
+        rows = []
+    if rows:
+        rec = rows[0]
+        days = {d["date"]: dict(d) for d in (rec.get("days") or []) if isinstance(d, dict) and d.get("date")}
+        with _live_lock:
+            LIVE.setdefault(user_id, {"days": days, "hr": {}, "spo2": {}, "live": dict(rec.get("live") or {})})
+
+
 class DeviceKeyOut(BaseModel):
     key: str
     post_url_path: str
@@ -154,6 +169,7 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
         raise HTTPException(status_code=422, detail=f"No usable readings. Fields received: {seen or 'none (the JSON body had only the key)'}. "
                                                     "Needed: heart_rate, spo2 and/or steps, each filled with the Health value (not empty).")
     today = date.today().isoformat()
+    _restore(user["id"])
     with _live_lock:
         st = LIVE.setdefault(user["id"], {"days": {}, "hr": {}, "spo2": {}, "live": {}})
         row = st["days"].setdefault(today, {"date": today})
@@ -187,6 +203,7 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
 @router.get("/v1/wearables/state")
 def state(user: dict = Depends(current_user)) -> dict:
     """Latest live readings + daily rows for the logged-in user (the app polls this while open)."""
+    _restore(user["id"])
     with _live_lock:
         st = LIVE.get(user["id"])
         if not st:
