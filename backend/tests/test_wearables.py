@@ -111,3 +111,16 @@ def test_steps_given_as_many_samples_are_added_up(client):
     assert client.get("/v1/wearables/state", headers=headers).json()["days"][-1]["steps"] == 1705  # the day total never goes down
     r = client.post("/v1/wearables/live", json={"key": key, "steps": 3000}).json()
     assert r["live"]["steps"] == 3000
+
+
+def test_key_with_stray_characters_still_works_and_errors_explain(client):
+    from api.routers import wearables as w
+    from tests.test_auth_records import signup
+    w.LIVE.clear()
+    headers, _ = signup(client, "stray@watch.test", "patient")
+    key = client.post("/v1/wearables/device-key", headers=headers).json()["key"]
+    assert client.post("/v1/wearables/live", json={"key": f'  "{key}"\n ', "heart_rate": 70}).status_code == 200
+    r = client.post("/v1/wearables/live", json={"key": key[:20], "heart_rate": 70})
+    assert r.status_code == 403 and "20 characters" in r.json()["detail"]
+    r = client.post("/v1/wearables/live", json={"heart_rate": 70})
+    assert r.status_code == 403 and "exactly key" in r.json()["detail"]

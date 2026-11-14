@@ -104,9 +104,15 @@ def device_key(user: dict = Depends(current_user)) -> DeviceKeyOut:
 
 @router.post("/v1/wearables/live")
 async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=None)) -> dict:
-    user = store.user_for_sync_key(str(body.get("key") or x_curanex_key or "").strip())
+    raw = str(body.get("key") or x_curanex_key or "")
+    m = re.search(r"cx_[A-Za-z0-9_\-]+", raw)  # ignore spaces, quotes, line breaks or extra words the Shortcut may add around the key
+    user = store.user_for_sync_key(m.group(0) if m else "")
     if not user:
-        raise HTTPException(status_code=403, detail="Unknown Curanex sync key. Make a new one in Curanex > Connect watch.")
+        got = m.group(0) if m else raw.strip()
+        why = ("no key was received: the field must be named exactly key" if not got else
+               f"it received a key of {len(got)} characters starting {got[:5]!r}; a Curanex key is 35 characters starting 'cx_'")
+        raise HTTPException(status_code=403, detail=f"Unknown Curanex sync key ({why}). In Curanex tap Get my sync key ONCE, copy it again, "
+                                                    "and paste it into the key field. Making a new key cancels the old one.")
     got = {}
     for k, (lo, hi) in FIELDS.items():
         v = _total(body.get(k)) if k in ("steps", "active_kcal") else _num(body.get(k))

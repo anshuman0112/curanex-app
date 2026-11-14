@@ -27,8 +27,40 @@ function openUrl(url: string) {
 }
 const SHORTCUT_NAME = 'Curanex Sync';
 
-function copy(text: string) {
-  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+async function copyText(text: string): Promise<boolean> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through to the older way */ }
+  try {  // iPhone Safari fallback: select the text in a hidden box and copy
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.opacity = '0'; ta.style.fontSize = '16px';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
+}
+
+function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
+  const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const press = async () => {
+    const ok = await copyText(value);
+    setState(ok ? 'ok' : 'fail');
+    setTimeout(() => setState('idle'), 2500);
+  };
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={[type.label, { color: colors.muted }]}>{label}</Text>
+      <Text selectable style={[type.small, { color: colors.ink, backgroundColor: colors.surface, borderRadius: 10, padding: 10 }]}>{value}</Text>
+      <Pressable onPress={press} accessibilityRole="button" accessibilityLabel={`Copy ${label}`}
+        style={{ alignSelf: 'flex-start', backgroundColor: state === 'ok' ? colors.good : colors.ink, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 10 }}>
+        <Text style={[type.small, { color: '#fff', fontFamily: fonts.semibold }]}>{state === 'ok' ? 'Copied ✓' : state === 'fail' ? 'Could not copy' : secret ? 'Copy key' : 'Copy link'}</Text>
+      </Pressable>
+      {state === 'fail' && <Text style={[type.small, { color: colors.sos }]}>Copy was blocked. Press and hold the grey box above, choose Select All, then Copy.</Text>}
+    </View>
+  );
 }
 
 export function LiveSync() {
@@ -94,10 +126,8 @@ export function LiveSync() {
       </Text>
       {!key ? <PrimaryButton label="Get my sync key" onPress={makeKey} /> : (
         <View style={{ gap: 8 }}>
-          <Text style={[type.label, { color: colors.muted }]}>1. Post link (URL)</Text>
-          <Pressable onPress={() => copy(postUrl)}><Text selectable style={[type.small, { color: colors.accent }]}>{postUrl}  (tap to copy)</Text></Pressable>
-          <Text style={[type.label, { color: colors.muted }]}>2. Your private key (keep it secret)</Text>
-          <Pressable onPress={() => copy(key)}><Text selectable style={[type.small, { color: colors.accent }]}>{key}  (tap to copy)</Text></Pressable>
+          <CopyRow label="1. Post link (URL)" value={postUrl} />
+          <CopyRow label="2. Your private key (keep it secret)" value={key} secret />
           <Text style={[type.small, { color: colors.muted }]}>Making a new key stops the old one.</Text>
           <Text style={[type.label, { color: colors.muted, marginTop: 6 }]}>3. Set up the Shortcut</Text>
           <PrimaryButton label="Open Shortcuts app" onPress={() => openUrl('shortcuts://create-shortcut')} />
