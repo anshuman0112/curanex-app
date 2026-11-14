@@ -2,7 +2,9 @@
 // Every statement comes from the Curanex library with its source; doses are quoted from official drug labels.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { AuthCard } from '../components/AuthCard';
+import { ArrowL } from '../components/icons';
 import { Card, Chip, Disclaimer, Eyebrow, Field, GhostButton, PrimaryButton, Screen } from '../components/ui';
 import { api, RecordCase, useSession } from '../lib/accounts';
 import { askAI, AskReply, Case, ChatTurn, DiffReply, DoctorAuth, findDiseases, checkPin, Patient, planTreatment, Source, suggestTests, TestsReply, TreatReply } from '../lib/doctorApi';
@@ -115,6 +117,11 @@ export default function DoctorPortal() {
 
   if (!pinOk) return (
     <Screen>
+      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Back"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 10, paddingRight: 12 }}>
+        <ArrowL size={20} />
+        <Text style={[type.body, { color: colors.ink }]}>Back</Text>
+      </Pressable>
       <Eyebrow>Doctor workspace</Eyebrow>
       <Text style={[type.h1, { color: colors.ink, marginTop: 6 }]}>Doctor Desk</Text>
       <Card style={{ marginTop: 16, gap: 12 }}>
@@ -129,6 +136,11 @@ export default function DoctorPortal() {
 
   return (
     <Screen>
+      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Back"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 10, paddingRight: 12 }}>
+        <ArrowL size={20} />
+        <Text style={[type.body, { color: colors.ink }]}>Back</Text>
+      </Pressable>
       <Eyebrow>Doctor workspace</Eyebrow>
       <Text style={[type.h1, { color: colors.ink, marginTop: 6 }]}>Doctor Desk</Text>
       <Text style={[type.small, { color: colors.muted, marginTop: 6 }]}>
