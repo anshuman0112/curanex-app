@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
+import { ArrowL } from '../components/icons';
 import { LiveSync } from '../components/LiveSync';
 import { Card, Chip, Disclaimer, Eyebrow, GhostButton, PrimaryButton, Screen } from '../components/ui';
 import { syncWatchDays, uploadHealthExport, WatchReply } from '../lib/api';
@@ -69,6 +70,11 @@ export default function Devices() {
 
   return (
     <Screen>
+      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Back"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 10, paddingRight: 12 }}>
+        <ArrowL size={20} />
+        <Text style={[type.body, { color: colors.ink }]}>Back</Text>
+      </Pressable>
       <Eyebrow>Smartwatch</Eyebrow>
       <Text style={[type.h1, { color: colors.ink, marginTop: 6 }]}>Connect your watch</Text>
       <Text style={[type.small, { color: colors.muted, marginTop: 6 }]}>
