@@ -10,7 +10,7 @@ import { colors, fonts, type } from '../theme';
 import { AuthCard } from './AuthCard';
 import { Card, GhostButton, PrimaryButton } from './ui';
 
-type Live = { heart_rate?: number; spo2?: number; steps?: number; resting_hr?: number; sleep_h?: number; hrv_ms?: number; at?: number };
+type Live = { heart_rate?: number; heart_rate_min?: number; heart_rate_max?: number; heart_rate_count?: number; spo2?: number; steps?: number; resting_hr?: number; sleep_h?: number; hrv_ms?: number; at?: number };
 type State = { days: DaySummary[]; live: Live | null; alerts: WatchAlert[]; via?: string; sources?: string[] };
 
 const ago = (t?: number) => {
@@ -112,7 +112,7 @@ export function LiveSync() {
         <View style={{ backgroundColor: colors.surface, borderRadius: 12, padding: 12, gap: 4 }}>
           <Text style={[type.label, { color: colors.good }]}>● Live from your watch · {ago(l.at)}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
-            {l.heart_rate != null && <Text style={[type.body, { color: colors.ink, fontFamily: fonts.semibold }]}>❤ {Math.round(l.heart_rate)} bpm</Text>}
+            {l.heart_rate != null && <Text style={[type.body, { color: colors.ink, fontFamily: fonts.semibold }]}>❤ {Math.round(l.heart_rate)} bpm{l.heart_rate_count ? ` avg today (${l.heart_rate_min}–${l.heart_rate_max})` : ''}</Text>}
             {l.spo2 != null && <Text style={[type.body, { color: colors.ink, fontFamily: fonts.semibold }]}>O₂ {Math.round(l.spo2)}%</Text>}
             {l.steps != null && <Text style={[type.body, { color: colors.ink, fontFamily: fonts.semibold }]}>👣 {Math.round(l.steps).toLocaleString()}</Text>}
             {l.resting_hr != null && <Text style={[type.body, { color: colors.ink }]}>Resting {Math.round(l.resting_hr)} bpm</Text>}

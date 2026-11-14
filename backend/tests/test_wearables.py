@@ -124,3 +124,19 @@ def test_key_with_stray_characters_still_works_and_errors_explain(client):
     assert r.status_code == 403 and "20 characters" in r.json()["detail"]
     r = client.post("/v1/wearables/live", json={"heart_rate": 70})
     assert r.status_code == 403 and "exactly key" in r.json()["detail"]
+
+
+def test_heart_rate_list_gives_the_days_average_min_and_max(client):
+    from api.routers import wearables as w
+    from tests.test_auth_records import signup
+    w.LIVE.clear()
+    headers, _ = signup(client, "avg@watch.test", "patient")
+    key = client.post("/v1/wearables/device-key", headers=headers).json()["key"]
+    nl = chr(10)
+    r = client.post("/v1/wearables/live", json={"key": key, "heart_rate": nl.join(["62", "80", "99", "71"]), "spo2": nl.join(["97", "95", "0.99"])}).json()
+    assert r["live"]["heart_rate"] == 78 and r["live"]["heart_rate_min"] == 62 and r["live"]["heart_rate_max"] == 99 and r["live"]["heart_rate_count"] == 4
+    assert r["live"]["spo2"] == 97
+    day = client.get("/v1/wearables/state", headers=headers).json()["days"][-1]
+    assert day["hr_avg"] == 78 and day["hr_max"] == 99 and day["spo2_min"] == 95
+    client.post("/v1/wearables/live", json={"key": key, "heart_rate": nl.join(["70", "72"])})  # a later list replaces the day's readings
+    assert client.get("/v1/wearables/state", headers=headers).json()["days"][-1]["hr_avg"] == 71

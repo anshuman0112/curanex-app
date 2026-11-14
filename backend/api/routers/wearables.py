@@ -92,6 +92,17 @@ def _total(v) -> float | None:
     return _num(v)
 
 
+def _numbers(v, lo: float, hi: float) -> list[float]:
+    """Every number in a value the Shortcut sent (a list, or one per line from Get Details > Value), kept only if in the sane range."""
+    if isinstance(v, (list, tuple)):
+        raw = [_num(x) for x in v]
+    elif isinstance(v, str):
+        raw = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", v)]
+    else:
+        raw = [_num(v)]
+    return [n for n in raw if n is not None and lo <= n <= hi]
+
+
 class DeviceKeyOut(BaseModel):
     key: str
     post_url_path: str
@@ -121,6 +132,17 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
             v *= 100  # Apple Health stores 0.97
         if v is not None and lo <= v <= hi:
             got[k] = round(v, 1)
+    # several heart-rate / oxygen readings in one request (the whole day): use their average, and remember the range
+    hr_samples = _numbers(body.get("heart_rate"), *FIELDS["heart_rate"])
+    hr_samples = hr_samples if len(hr_samples) > 1 else None
+    if hr_samples:
+        got["heart_rate"] = round(sum(hr_samples) / len(hr_samples), 1)
+    sp_samples = _numbers(body.get("spo2"), 0, 100) if body.get("spo2") is not None else []  # Apple Health stores 0.97, not 97
+    sp_samples = [x * 100 if x <= 1.0 else x for x in sp_samples]
+    sp_samples = [x for x in sp_samples if FIELDS["spo2"][0] <= x <= FIELDS["spo2"][1]]
+    sp_samples = sp_samples if len(sp_samples) > 1 else None
+    if sp_samples:
+        got["spo2"] = round(sum(sp_samples) / len(sp_samples), 1)
     if "steps" in got and isinstance(body.get("steps"), str):  # diagnostics: how many step records the Shortcut sent and what they look like
         vals = re.findall(r"-?\d+(?:\.\d+)?", body["steps"])
         log.info("wearables_steps_samples", count=len(vals), total=got["steps"], first=vals[:30])
@@ -135,18 +157,26 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
     with _live_lock:
         st = LIVE.setdefault(user["id"], {"days": {}, "hr": {}, "spo2": {}, "live": {}})
         row = st["days"].setdefault(today, {"date": today})
+        extra = {}
         if "heart_rate" in got:
-            hrs = st["hr"].setdefault(today, []); hrs.append(got["heart_rate"])
+            if hr_samples:  # the day's readings came together: they replace what was kept before
+                hrs = st["hr"][today] = list(hr_samples)
+                extra["heart_rate_min"], extra["heart_rate_max"], extra["heart_rate_count"] = round(min(hrs)), round(max(hrs)), len(hrs)
+            else:
+                hrs = st["hr"].setdefault(today, []); hrs.append(got["heart_rate"])
             row["hr_avg"], row["hr_max"] = round(sum(hrs) / len(hrs)), round(max(hrs))
         if "spo2" in got:
-            sps = st["spo2"].setdefault(today, []); sps.append(got["spo2"])
+            if sp_samples:
+                sps = st["spo2"][today] = list(sp_samples)
+            else:
+                sps = st["spo2"].setdefault(today, []); sps.append(got["spo2"])
             row["spo2_min"], row["spo2_avg"] = round(min(sps)), round(sum(sps) / len(sps))
         if "steps" in got:
             row["steps"] = got["steps"]  # the Shortcut sends the whole day's total each time: the newest reading wins
         for k, out in (("resting_hr", "hr_resting"), ("sleep_h", "sleep_h"), ("hrv_ms", "hrv_ms"), ("active_kcal", "kcal_active"), ("weight_kg", "weight_kg")):
             if k in got:
                 row[out] = got[k]
-        st["live"] = {**st["live"], **got, "at": time.time()}
+        st["live"] = {**st["live"], **got, **extra, "at": time.time()}
         days = [st["days"][d] for d in sorted(st["days"])][-30:]
         live_now = dict(st["live"])
     cloud.save("vitals", {"user_id": user["id"], "user_email": user["email"], "via": "iPhone Shortcut (live)", "sources": ["Nothing X via Apple Health"],
