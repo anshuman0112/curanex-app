@@ -7,6 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from api import cloud, wearables
+from api.core.logging import log
 from api.auth.deps import optional_user
 
 router = APIRouter(tags=["wearables"])
@@ -121,7 +122,12 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
         if v is not None and lo <= v <= hi:
             got[k] = round(v, 1)
     if not got:
-        raise HTTPException(status_code=422, detail="No readings in the request (heart_rate, spo2, steps, resting_hr, sleep_h ...).")
+        # say which fields arrived and why none was usable (field names and shapes only, never the key)
+        seen = {k: ("empty" if body.get(k) in (None, "", [], {}) else f"{type(body.get(k)).__name__}, {len(str(body.get(k)))} chars")
+                for k in body if k != "key"}
+        log.warning("wearables_live_no_usable_readings", fields=seen)
+        raise HTTPException(status_code=422, detail=f"No usable readings. Fields received: {seen or 'none (the JSON body had only the key)'}. "
+                                                    "Needed: heart_rate, spo2 and/or steps, each filled with the Health value (not empty).")
     today = date.today().isoformat()
     with _live_lock:
         st = LIVE.setdefault(user["id"], {"days": {}, "hr": {}, "spo2": {}, "live": {}})
