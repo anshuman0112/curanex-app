@@ -3,7 +3,7 @@ import re
 
 RED_FLAGS: list[tuple[str, str]] = [
     (r"(chest|heart).{0,40}(pain|pian|pressure|tight|crush|hurt).{0,60}(arm|jaw|neck|back|sweat|breath)|(pain|pressure|tight\w*).{0,30}chest.{0,60}(arm|jaw|neck|back|sweat|breath)|(severe|intense|terrible|unbearable).{0,20}chest pain|crushing chest|heart attack|seene (mein|me|main).{0,20}dard|सीने में .{0,20}दर्द|दिल का दौरा", "Possible heart attack"),
-    (r"(face|mouth).{0,20}droop|slurred speech|can'?t (move|feel) (my )?(arm|leg|side)|(arm|leg|face|side).{0,20}(went|gone|going) (weak|numb)|stroke|लकवा|मुँह टेढ़ा|मुंह टेढ़ा", "Possible stroke"),
+    (r"(face|mouth).{0,20}droop|slurred speech|can'?t (move|feel) (my )?(arm|leg|side)|(arm|leg|face|side).{0,20}(went|gone|going) (weak|numb)|\bstroke\b(?!\s+of\s+(?:good\s+|bad\s+)?luck\b)|लकवा|मुँह टेढ़ा|मुंह टेढ़ा", "Possible stroke"),
     (r"worst headache|thunderclap headache", "Sudden severe headache"),
     (r"can'?t breathe|cannot breathe|struggling to breathe|not breathing|stopped breathing|can'?t catch my breath|choking|lips (are )?(turning )?blue|sa+ns nahi|साँस नहीं|सांस नहीं|साँस लेने में .{0,15}(तकलीफ|दिक्कत)|सांस लेने में .{0,15}(तकलीफ|दिक्कत)", "Severe breathing difficulty"),
     (r"unconscious|passed out|not responding|unresponsive|fainted|collapsed|(won'?t|not) wak(e|ing) up|behosh|बेहोश", "Loss of consciousness"),

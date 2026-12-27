@@ -49,3 +49,9 @@ def test_lab_values_are_not_treated_as_doses():
     assert "40 IU/L" in post_check("ALT is 40 IU/L. Ask your doctor.")
     assert "5 mg/kg" not in post_check("Give 5 mg/kg daily.")
     assert "500 mg" not in post_check("Take 500 mg paracetamol.")
+
+
+def test_stroke_idiom_and_separate_symptom():
+    assert red_flag("What is a stroke of luck?") is None
+    assert red_flag("A stroke of luck, but now I have slurred speech")
+    assert red_flag("I think I am having a stroke")

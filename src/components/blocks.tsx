@@ -102,6 +102,11 @@ export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Bl
       <Text style={[type.label, { color: colors.accent }]}>Image needed</Text>
       <Text style={[type.h3, { color: colors.ink, marginTop: 4 }]}>{KIND_LABEL[block.kind] ?? 'Image'}</Text>
       <Text style={[type.small, { color: colors.muted, marginTop: 4 }]}>{block.instructions}</Text>
+      {(block.kind === 'bone_xray' || block.kind === 'knee_xray') && (
+        <Text style={[type.small, { color: colors.muted, marginTop: 4 }]}>
+          Upload only the requested body area. The vision service checks the image type before screening. Remove visible personal details first.
+        </Text>
+      )}
       {uri && scanName ? <Text style={[type.body, { color: colors.ink, marginTop: 12 }]}>🗂 {scanName}: only the image is kept; names and IDs in the file are removed.</Text>
         : uri ? <Image source={{ uri }} style={s.preview} /> : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
@@ -183,7 +188,7 @@ export function ModelResultCard({ block }: { block: Extract<Block, { type: 'mode
       {block.flag && !block.demo && (
         <View style={[s.flag, { backgroundColor: block.flag === 'green' ? colors.good : colors.warn }]} accessibilityRole="text">
           <Text style={[type.small, { color: '#fff', fontFamily: fonts.medium }]}>
-            {block.flag === 'green' ? 'No problems found in these results' : 'Please see a doctor about this result'}
+            {block.flag === 'green' ? 'This screen did not flag a concern. It can miss findings.' : 'Please see a doctor about this result'}
           </Text>
         </View>
       )}
@@ -197,6 +202,7 @@ export function ModelResultCard({ block }: { block: Extract<Block, { type: 'mode
         </View>
       )}
       <View style={{ gap: 10, marginTop: 12 }}>
+        <Text style={[type.small, { color: colors.onDarkMuted }]}>Model scores, not your chance of having a condition</Text>
         {probs.map(([k, v]) => (
           <View key={k} style={{ gap: 4 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

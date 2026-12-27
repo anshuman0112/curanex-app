@@ -36,3 +36,11 @@ def test_routing_on_real_phrases(search):
     wrong_fires = [c["text"] for c, found in results if c["expect"] is None and found]
     assert len(right) / len(cases) >= 0.85, [c["text"] for c, _ in results if c not in right]
     assert len(wrong_fires) <= 0.05 * len(cases) + 1e-9, wrong_fires
+
+
+def test_search_does_not_wait_for_background_loader():
+    retriever.warming_up.set()
+    try:
+        assert retriever.search("screen for diabetes") == []
+    finally:
+        retriever.warming_up.clear()

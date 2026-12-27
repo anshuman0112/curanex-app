@@ -50,7 +50,7 @@ def _small_jpeg(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def identify(data: bytes) -> dict:
+def identify(data: bytes, *, attempts: int = ATTEMPTS, timeout: float = 60) -> dict:
     """{"kind", "body_part", "has_text", "findings"}; kind "unknown" if the vision model is unavailable."""
     s = get_settings()
     base, key = s.llm_endpoint
@@ -58,9 +58,9 @@ def identify(data: bytes) -> dict:
     body = {"model": VISION_MODEL, "temperature": 0, "max_tokens": 700,
             "messages": [{"role": "user", "content": [{"type": "text", "text": PROMPT}, {"type": "image_url", "image_url": {"url": url}}]}]}
     try:
-        for attempt in range(ATTEMPTS):  # free tier: wait as long as Groq asks on 429
-            r = httpx.post(f"{base.rstrip('/')}/chat/completions", timeout=60, headers={"Authorization": f"Bearer {key}"}, json=body)
-            if r.status_code != 429 or attempt == ATTEMPTS - 1:
+        for attempt in range(attempts):  # free tier: wait as long as Groq asks on 429
+            r = httpx.post(f"{base.rstrip('/')}/chat/completions", timeout=timeout, headers={"Authorization": f"Bearer {key}"}, json=body)
+            if r.status_code != 429 or attempt == attempts - 1:
                 break
             wait = min(float(r.headers.get("retry-after") or 2 ** attempt), MAX_WAIT_S)
             log.info("vision_rate_limited", wait_s=wait)

@@ -1,0 +1,8 @@
+backend/
+kaggle/
+.claude/
+workflow/
+docs/
+.env
+.env.*
+*.ps1

@@ -30,9 +30,9 @@ def _vectors() -> tuple[np.ndarray, list[str]] | None:
 
 @lru_cache(maxsize=1)
 def _embedder():
-    from api.orchestrator.retriever import get_embedder
+    from api.orchestrator.retriever import warming_up, get_embedder
 
-    return get_embedder()
+    return None if warming_up.is_set() else get_embedder()
 
 
 def _connect() -> sqlite3.Connection:

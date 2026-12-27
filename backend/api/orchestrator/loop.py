@@ -9,14 +9,16 @@ Paths:
 The safety post-check runs on every text block."""
 import base64
 import json
+import re
 
+from api import vision
 from api.clients import workers
 from api.clients.llm import call_llm, chat_completion, llm_configured
 from api.core.config import get_settings
 from api.core.logging import log
 from api.orchestrator import tools as T
 from api.orchestrator.care import care_blocks, is_care_turn
-from api.orchestrator.prompts import EXPLAIN, REPORT, SYSTEM, TOOLS, VOICE
+from api.orchestrator.prompts import REPORT, SYSTEM, TOOLS, VOICE
 from api.orchestrator.retriever import search
 from api.registry import get_routable
 from api.reports import MAX_CHARS, REPORT_CHECKS, find_values
@@ -65,6 +67,13 @@ def explain_report(req: ChatRequest) -> list[dict]:
 
 
 def orchestrate(req: ChatRequest) -> list[dict]:
+    # Handle device-only questions before searching for symptom matches.
+    if not req.report_text and not req.model_id and re.fullmatch(
+        r"(?:(?:i have no [a-z ]{1,48},? )?just (?:a )?question about my (?:smart)?watch|"
+        r"(?:how (?:do|can) i |help me )?(?:sync|connect|pair) (?:my |a )?(?:smart)?watch)[?.! ]*",
+        req.message.strip(), re.I,
+    ):
+        return [{"type": "text", "text": "Open Smartwatch from Home, select your device, and follow the sync instructions."}]
     if req.report_text:
         return explain_report(req)
     if req.model_id and (req.form_values or req.image_id):
@@ -78,6 +87,8 @@ def orchestrate(req: ChatRequest) -> list[dict]:
         if entry is not None:
             return ask_for_inputs(entry, req)
 
+    if re.search(r"\bchest\s+x[ -]?ray\b", req.message, re.I):
+        return [_text("There is no active chest X-ray screening model. Please have a radiologist review the scan.")]
     recent = " ".join(t.content[:300] for t in req.history[-2:])
     candidates = search(req.message, context=recent)
     log.info("model_search", candidates=[(m["id"], round(score, 3)) for m, score in candidates])
@@ -124,6 +135,11 @@ def _predict(entry: dict, req: ChatRequest, inputs: dict) -> dict | list[dict]:
         image = load_image(req.image_id or "")
         if image is None:
             return ask_for_inputs(entry, req)
+        if entry.get("upload_kind") in {"bone_xray", "knee_xray"}:
+            seen = vision.identify(image, attempts=1, timeout=12)
+            if vision.route(seen["kind"], seen.get("body_part", "")) != entry["id"]:
+                return [_text("I could not confirm that this X-ray matches the selected body area. "
+                              "No screening was run. Please check the image and try again."), T.upload_request_block(entry)]
         inputs["image_b64"] = base64.b64encode(image).decode()
     else:
         missing = T.missing_fields(entry, inputs)
@@ -141,17 +157,9 @@ def _predict(entry: dict, req: ChatRequest, inputs: dict) -> dict | list[dict]:
                       "or describe your symptoms and I'll help without it.")]
 
 
-def explain(entry: dict, block: dict, req: ChatRequest) -> str:
-    result = {k: block[k] for k in ("model_name", "label", "probabilities", "trained_on", "limitations", "verified")}
-    prompt = EXPLAIN.format(result=json.dumps(result))
-    if req.via == "voice":  # keeps the spoken reply to VOICE's length
-        prompt = prompt.replace("(3-5 sentences)", "(2-4 short spoken sentences)")
-    msgs = _history(req) + [{"role": "user", "content": prompt}]
-    text = call_llm(msgs, _system(req)) if llm_configured() else None
-    if text:
-        return text
-    pct = round(100 * max(block["probabilities"].values()))
-    return (f"The {block['model_name']} model's estimate is \"{block['label']}\" ({pct}% confidence). "
+def explain(block: dict) -> str:
+    # Screening scores can be rescaled around a threshold and are not personal odds.
+    return (f"The {block['model_name']} model's estimate is \"{block['label']}\". "
             f"This is a screening estimate, not a diagnosis. It was trained on {block['trained_on']}. "
             f"Limitations: {block['limitations']} Please discuss the result with a doctor.")
 
@@ -161,7 +169,7 @@ def run_model(entry: dict, req: ChatRequest, inputs: dict) -> list[dict]:
     if isinstance(pred, list):
         return pred
     block = T.model_result_block(entry, pred)
-    return [block, _text(explain(entry, block, req))]
+    return [block, _text(explain(block))]
 
 
 def tool_loop(req: ChatRequest, candidates: list[dict]) -> list[dict]:
@@ -170,39 +178,33 @@ def tool_loop(req: ChatRequest, candidates: list[dict]) -> list[dict]:
     tool_defs = [T.model_tool(m) for m in candidates] + T.FIXED_TOOLS
     messages = [{"role": "system", "content": _system(req, TOOLS)}, *_history(req),
                 {"role": "user", "content": req.message}]
-    blocks: list[dict] = []
-    for _ in range(get_settings().max_tool_calls):
-        msg = chat_completion(messages, tool_defs)
-        if msg is None:
-            return blocks + (ask_for_inputs(candidates[0], req) if not blocks else [])
-        calls = msg.get("tool_calls") or []
-        if not calls:
-            return blocks + [_text(msg.get("content") or "Could you tell me a bit more?")]
-        call = calls[0]
-        name = call["function"]["name"]
-        try:
-            args = json.loads(call["function"].get("arguments") or "{}")
-        except json.JSONDecodeError:
-            args = {}
-        if name in ("request_user_input", "request_image"):
-            entry = by_id.get(args.get("model_id")) or candidates[0]
-            if name == "request_image" or T.is_image_model(entry):
-                return [_text(msg.get("content") or f"Please upload an image for the {T.model_name(entry)} check."),
-                        T.upload_request_block(entry, args.get("kind"), args.get("instructions"))]
-            return ask_for_inputs(entry, req, args.get("reason") or msg.get("content"))
-        entry = by_tool.get(name)
-        if entry is None:
-            return blocks + [_text(msg.get("content") or "Could you tell me a bit more?")]
-        if T.is_image_model(entry) and not req.image_id:
-            return ask_for_inputs(entry, req, msg.get("content"))
-        pred = _predict(entry, req, {k: v for k, v in args.items() if v not in (None, "")})
-        if isinstance(pred, list):
-            return pred
-        block = T.model_result_block(entry, pred)
-        blocks.append(block)
-        messages += [{"role": "assistant", "content": msg.get("content") or "", "tool_calls": [call]},
-                     {"role": "tool", "tool_call_id": call.get("id", "call_0"),
-                      "content": json.dumps({k: block[k] for k in ("label", "probabilities", "trained_on", "limitations")})}]
-    if blocks:
-        return blocks + [_text(explain(by_id[blocks[-1]["model_id"]], blocks[-1], req))]
-    return [_text("Could you tell me a bit more about what's going on?")]
+    if get_settings().max_tool_calls < 1:
+        return ask_for_inputs(candidates[0], req)
+    msg = chat_completion(messages, tool_defs)
+    if msg is None:
+        return ask_for_inputs(candidates[0], req)
+    calls = msg.get("tool_calls") or []
+    if not calls:
+        return [_text(msg.get("content") or "Could you tell me a bit more?")]
+    call = calls[0]
+    name = call["function"]["name"]
+    try:
+        args = json.loads(call["function"].get("arguments") or "{}")
+    except json.JSONDecodeError:
+        args = {}
+    if name in ("request_user_input", "request_image"):
+        entry = by_id.get(args.get("model_id")) or candidates[0]
+        if T.is_image_model(entry):
+            return [_text(msg.get("content") or f"Please upload an image for the {T.model_name(entry)} check."),
+                    T.upload_request_block(entry)]
+        return ask_for_inputs(entry, req, args.get("reason") or msg.get("content"))
+    entry = by_tool.get(name)
+    if entry is None:
+        return [_text(msg.get("content") or "Could you tell me a bit more?")]
+    if T.is_image_model(entry) and not req.image_id:
+        return ask_for_inputs(entry, req, msg.get("content"))
+    pred = _predict(entry, req, {k: v for k, v in args.items() if v not in (None, "")})
+    if isinstance(pred, list):
+        return pred
+    block = T.model_result_block(entry, pred)
+    return [block, _text(explain(block))]

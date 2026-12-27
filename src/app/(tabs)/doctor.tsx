@@ -83,7 +83,7 @@ export default function DoctorScreen() {
               <Text style={[type.h1, { color: colors.ink }]}>AI Doctor</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
                 <View style={[s.status, { backgroundColor: online ? colors.good : online === false ? colors.warn : colors.subtle }]} />
-                <Text style={[type.small, { color: colors.muted }]}>{online ? 'Connected · model router active' : online === false ? 'Offline demo · backend not connected' : 'Connecting…'}</Text>
+                <Text style={[type.small, { color: colors.muted }]}>{online ? 'Connected to server' : online === false ? 'Offline · screening unavailable' : 'Connecting…'}</Text>
               </View>
             </View>
             {msgs.length > 0 && <Pressable onPress={clear} hitSlop={8} style={{ marginRight: 12 }} accessibilityLabel="Clear this chat"><Text style={[type.small, { color: colors.muted }]}>Clear chat</Text></Pressable>}

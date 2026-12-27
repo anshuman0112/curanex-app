@@ -128,9 +128,9 @@ def test_tool_loop_runs_model_then_explains(api):
     assert blocks[0]["probabilities"]["Higher"] == 0.7
     tools = [t["function"]["name"] for t in llm.call_args_list[0].args[1]]
     assert tools == ["run_dummy_echo", "request_user_input", "request_image"]
-    second = llm.call_args_list[1].args[0]
-    assert second[-1]["role"] == "tool" and "Higher" in second[-1]["content"]
-    assert "spoken" in second[0]["content"]
+    assert llm.call_count == 1
+    assert "not a diagnosis" in blocks[-1]["text"].lower()
+    assert "%" not in blocks[-1]["text"]
 
 
 def test_tool_loop_request_user_input_becomes_form(api):
@@ -166,7 +166,8 @@ def test_image_model_without_image_asks_for_upload(api):
 
 def test_image_model_runs_on_upload_and_shows_heatmap(api):
     image_id = api.post("/upload", files={"file": ("a.png", _img(), "image/png")}).json()["image_id"]
-    with patch("api.orchestrator.loop.workers.predict", return_value=XRAY_PRED) as predict:
+    with patch("api.orchestrator.loop.vision.identify", return_value={"kind": "hand or arm x-ray"}), \
+         patch("api.orchestrator.loop.workers.predict", return_value=XRAY_PRED) as predict:
         blocks = chat(api, message="", model_id=XRAY, image_id=image_id)
     assert predict.call_args.args[1] == XRAY and predict.call_args.args[0] == "torch"
     assert predict.call_args.args[2]["image_b64"]
@@ -214,3 +215,20 @@ def test_upload_size_limit(api, monkeypatch):
     monkeypatch.setenv("UPLOAD_MAX_BYTES", "100")
     get_settings.cache_clear()
     assert api.post("/upload", files={"file": ("a.png", _img(), "image/png")}).status_code == 415
+
+def test_wrong_anatomy_does_not_reach_worker(api):
+    image_id = api.post("/upload", files={"file": ("a.png", _img(), "image/png")}).json()["image_id"]
+    for kind in ("chest x-ray", "unknown", "knee x-ray"):
+        with patch("api.orchestrator.loop.vision.identify", return_value={"kind": kind}), \
+             patch("api.orchestrator.loop.workers.predict") as worker:
+            blocks = chat(api, message="", model_id=XRAY, image_id=image_id)
+        worker.assert_not_called()
+        assert [b["type"] for b in blocks] == ["text", "upload_request"]
+
+
+def test_chat_unsupported_scan_and_watch_help(api):
+    with patch("api.orchestrator.loop.search") as search:
+        assert "no active chest" in chat(api, message="Check my chest X-ray")[0]["text"]
+        assert "Smartwatch" in chat(api, message="How do I sync my watch?")[0]["text"]
+        assert "Smartwatch" in chat(api, message="I have no chest pain, just a question about my watch")[0]["text"]
+        search.assert_not_called()

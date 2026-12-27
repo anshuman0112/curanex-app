@@ -15,7 +15,7 @@ export default function Onboarding() {
   const [p, setP] = useState(EMPTY_PROFILE);
 
   if (step === -1) return (
-    <View style={{ flex: 1, backgroundColor: colors.ink }}>
+    <View style={{ flex: 1, overflow: 'hidden', backgroundColor: colors.ink }}>
       <LinearGradient colors={['#120503', '#3A1408', '#8A3415', '#4A1A0B', '#160604']} locations={[0, 0.2, 0.42, 0.62, 1]} style={StyleSheet.absoluteFill} />
       <Image source={require('../../assets/images/hero-hand.png')} resizeMode="contain" style={s.hand} />
       <SafeAreaView style={{ flex: 1 }}>

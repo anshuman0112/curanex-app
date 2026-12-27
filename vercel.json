@@ -1,0 +1,8 @@
+{
+  "framework": null,
+  "buildCommand": "npm run export:web",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/((?!api/|_expo/|assets/).*)", "destination": "/index.html" }
+  ]
+}

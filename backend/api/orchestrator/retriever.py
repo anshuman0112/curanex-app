@@ -64,6 +64,15 @@ def _model_matrix(models: list[dict], embed: Embedder) -> np.ndarray:
     return matrix
 
 
+warming_up = threading.Event()
+
+
+def start_warm_up() -> None:
+    """Allow ordinary chat to continue while the local search model loads."""
+    warming_up.set()
+    threading.Thread(target=warm_up, daemon=True).start()
+
+
 def warm_up() -> None:
     """Load the embedding model and the description matrix ahead of the first question."""
     try:
@@ -74,12 +83,16 @@ def warm_up() -> None:
             log.info("model_search_ready", models=len(models))
     except Exception as e:  # never block startup
         log.warning("model_search_warmup_failed", error=type(e).__name__)
+    finally:
+        warming_up.clear()
 
 
 def search(text: str, top_k: int | None = None, threshold: float | None = None,
            context: str = "") -> list[tuple[dict, float]]:
     """Score the message alone and the message with recent turns; each model keeps its better score,
     so a long earlier reply can't drown out what the user is asking now."""
+    if warming_up.is_set():
+        return []
     s = get_settings()
     models = routable_models()
     embed = get_embedder() if models and text.strip() else None

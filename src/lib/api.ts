@@ -5,8 +5,7 @@ import { redFlag } from './safety';
 /**
  * Talks to the Python (FastAPI) backend. Set EXPO_PUBLIC_API_URL in .env
  * (e.g. http://192.168.1.20:8000 when testing on a phone on the same Wi-Fi).
- * If the backend is unreachable, the app falls back to an OFFLINE DEMO that
- * shows the UI flows with clearly-labelled sample output.
+ * A failed request must never show a sample prediction.
  */
 const CONFIGURED = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://localhost:8000');
 // Opened from another device (e.g. an iPhone on the same Wi-Fi/hotspot at http://<PC-IP>:8081): "localhost" would mean the phone,
@@ -16,6 +15,7 @@ const pageHost = Platform.OS === 'web' && typeof window !== 'undefined' ? window
 // so the phone (and a Home Screen icon, which has its own storage) needs nothing remembered.
 function tunnelApi(): string | null {
   if (!pageHost || pageHost === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(pageHost)) return null;
+  if (process.env.EXPO_PUBLIC_API_URL?.startsWith('https://')) return CONFIGURED.replace(/\/+$/, '');
   return `${window.location.origin}/api`;
 }
 export const API_URL = tunnelApi() ?? (pageHost && pageHost !== 'localhost' && /\/\/(localhost|127\.0\.0\.1)/.test(CONFIGURED)
@@ -59,7 +59,7 @@ async function post<T>(path: string, body: unknown, timeoutMs = 60000): Promise<
 }
 
 export async function health(): Promise<boolean> {
-  try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 2500); const r = await fetch(`${API_URL}/health`, { signal: ctl.signal }); return r.ok; } catch { return false; }
+  try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 2500); const r = await fetch(`${API_URL}/health`, { signal: ctl.signal }); return r.ok && (await r.json()).ok === true; } catch { return false; }
 }
 
 /** Live registry for the Model Library. Null when the backend can't be reached (the screen then uses the saved list). */
@@ -89,7 +89,9 @@ export async function chat(req: ChatRequest): Promise<ChatResponse> {
   const flag = req.message ? redFlag(req.message) : null;
   if (flag) return { blocks: [{ type: 'escalate', reason: flag }] };
   try { return await post<ChatResponse>('/chat', req); }
-  catch { return { ...offlineDemo(req), demo: true }; }
+  catch {
+    return { blocks: [{ type: 'text', text: 'The server did not return a response. No result is available. Please try again.' }] };
+  }
 }
 
 export async function uploadImage(uri: string): Promise<string> {
@@ -101,9 +103,8 @@ export async function uploadImage(uri: string): Promise<string> {
     const r = await fetch(`${API_URL}/upload`, { method: 'POST', body: form, headers: await auth() });
     if (r.status === 415) rejected = ((await r.json()) as { detail: string }).detail;
     else if (r.ok) return ((await r.json()) as { image_id: string }).image_id;
-  } catch { /* backend unreachable: the offline demo takes over below */ }
-  if (rejected) throw new Error(rejected);
-  return 'demo-image';
+  } catch { rejected = 'Could not upload the image. Check your connection and retry.'; }
+  throw new Error(rejected || 'Upload failed. Please try again.');
 }
 
 /** Reads a PDF or photographed report on the backend. Throws a message the screen can show. */
@@ -164,43 +165,6 @@ export async function fetchAlert(district: string): Promise<AreaAlert | string> 
     const d = ((await r.json()) as { detail: unknown }).detail;
     return typeof d === 'string' ? d : 'Local alerts are not available right now.';
   } catch { return 'Local alerts need the Curanex server, which is not connected.'; }
-}
-
-// ---------------- Offline demo (UI preview only) ----------------
-const DEMO_NOTE = 'Offline demo: the AI backend is not connected, so this is sample output to preview the flow.';
-
-function offlineDemo(req: ChatRequest): ChatResponse {
-  const m = (req.message || '').toLowerCase();
-  if (req.model_id && (req.form_values || req.image_id)) {
-    const isImg = !!req.image_id;
-    return { blocks: [
-      { type: 'model_result', model_id: req.model_id, demo: true,
-        model_name: isImg ? 'Chest X-ray screen (torchxrayvision)' : 'Type 2 diabetes risk',
-        label: isImg ? 'No strong finding' : 'Elevated risk',
-        probabilities: isImg ? { 'No finding': 0.71, Pneumonia: 0.12, Effusion: 0.09, Other: 0.08 } : { 'Lower risk': 0.34, 'Elevated risk': 0.66 },
-        trained_on: isImg ? 'Public chest X-ray datasets' : 'Pima Indians Diabetes dataset',
-        limitations: isImg ? 'Phone photos of X-ray film reduce accuracy. Not validated for clinical use.' : 'Trained on a small, non-Indian population. Not a diagnosis.' },
-      { type: 'text', text: `${DEMO_NOTE}\n\nWith the real backend, the AI doctor explains what this estimate means for you, what it cannot tell, and which test confirms it (for example an HbA1c test).` },
-    ] };
-  }
-  if (/(thirst|urinat|pee a lot|sugar|diabet)/.test(m)) return { blocks: [
-    { type: 'text', text: 'Frequent thirst and urination have several possible causes, and blood sugar is one worth checking. A quick risk check can help decide what to test next.' },
-    { type: 'form_request', model_id: 'moizah1_diabetes_prediction', title: 'Quick diabetes risk check',
-      fields: [{ key: 'glucose', label: 'Fasting glucose', unit: 'mg/dL', type: 'number' }, { key: 'bp', label: 'Blood pressure (diastolic)', unit: 'mmHg', type: 'number', optional: true }],
-      prefilled: { age: (req.context as any)?.profile?.age ?? '—', bmi: (req.context as any)?.profile?.bmi ?? '—' } },
-  ] };
-  if (/(x-?ray|chest scan|lung)/.test(m)) return { blocks: [
-    { type: 'text', text: 'I can run a screening model on a chest X-ray image. It flags possible findings for you to discuss with a doctor; it cannot diagnose.' },
-    { type: 'upload_request', model_id: 'mlmed_torchxrayvision', kind: 'chest_xray', instructions: 'Upload the original image file if you have it. If you photograph the film, hold it flat against a bright screen.' },
-  ] };
-  if (/(rash|skin|itch|acne|eczema|patch)/.test(m)) return { blocks: [
-    { type: 'text', text: 'A photo helps here. The skin model can suggest which common condition it resembles, and I will tell you when it needs a dermatologist.' },
-    { type: 'upload_request', model_id: 'smon2006_skin_disease_detection', kind: 'skin_photo', instructions: 'Daylight, 10–15 cm away, the patch in focus and centred.' },
-  ] };
-  if (/(tooth|teeth|cavity|gum)/.test(m)) return { blocks: [
-    { type: 'upload_request', model_id: 'andreygermanov_yolov8_caries_detector', kind: 'dental_photo', instructions: 'Open wide in good light and photograph the painful area.' },
-  ] };
-  return { blocks: [{ type: 'text', text: `${DEMO_NOTE}\n\nTry: "I'm always thirsty", "Here is my chest X-ray", "I have a rash on my arm", or "crushing chest pain spreading to my left arm".` }] };
 }
 
 export type Identified =

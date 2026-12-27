@@ -122,9 +122,11 @@ def form_request_block(entry: dict, fields: list[str], prefilled: dict, defaults
 
 
 def upload_kind(entry: dict, requested: str | None = None) -> str:
+    if entry.get("upload_kind"):
+        return entry["upload_kind"]
     if requested in UPLOAD_KINDS:
         return requested
-    return entry.get("upload_kind") or ("skin_photo" if entry.get("modality") == "phone_photo" else "chest_xray")
+    return ("skin_photo" if entry.get("modality") == "phone_photo" else "chest_xray")
 
 
 def upload_request_block(entry: dict, kind: str | None = None, instructions: str | None = None) -> dict:
