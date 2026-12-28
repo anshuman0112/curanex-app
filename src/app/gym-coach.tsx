@@ -59,13 +59,17 @@ export default function GymCoach() {
   const [summary, setSummary] = useState<{ title: string; sets: number; reps: number; seconds: number; kcal: number } | null>(null);
   const stats = useRef({ startedAt: 0, setStartedAt: 0, sets: 0, reps: 0, kcal: 0, completing: false });
 
+  const introTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pipeline = useRef<VoicePipeline | null>(null);
   if (!pipeline.current) pipeline.current = new VoicePipeline(m => setCoach(m));
   pipeline.current.voiceOn = voiceOn;
 
   useEffect(() => {
     AsyncStorage.getItem(GYM_HISTORY_KEY).then(r => setHistory(r ? JSON.parse(r) : [])).catch(() => setHistory([]));
-    return () => pipeline.current?.stop();
+    return () => {
+      if (introTimer.current) clearTimeout(introTimer.current);
+      pipeline.current?.stop();
+    };
   }, []);
 
   // Plan day from the URL: build the queue once the plan has loaded
@@ -85,7 +89,7 @@ export default function GymCoach() {
     stats.current = { startedAt: now, setStartedAt: now, sets: 0, reps: 0, kcal: 0, completing: false };
     setQueue(items); setTitle(name); setIdx(0); setSetNo(0); setPhase('work'); setElapsed(0); setFrame(null); setSummary(null); setPaused(false);
     pipeline.current!.processEvent('workout_started', items[0].ex);
-    setTimeout(() => announce(items[0], 0), 3500);
+    introTimer.current = setTimeout(() => announce(items[0], 0), 3500);
   }
 
   function announce(item: QItem, set: number) {
@@ -138,7 +142,15 @@ export default function GymCoach() {
     setRestLeft(nextEx ? REST_BETWEEN_EXERCISES : REST_BETWEEN_SETS); setPhase('rest');
   }
 
+  function leaveCoach() {
+    if (queue) finish();
+    pipeline.current?.stop();
+    if (router.canGoBack()) router.back();
+    else router.replace('/trainer');
+  }
+
   function finish() {
+    if (introTimer.current) clearTimeout(introTimer.current);
     const s = stats.current; const secs = Math.round((Date.now() - s.startedAt) / 1000);
     setPhase('done'); setQueue(null);
     pipeline.current!.processEvent('workout_completed', cur?.ex ?? null);
@@ -156,7 +168,7 @@ export default function GymCoach() {
   // ---------- views ----------
   const header = (
     <View style={{ paddingTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <RoundIcon onPress={() => { pipeline.current?.stop(); queue ? finish() : router.back(); }}><ArrowL size={18} /></RoundIcon>
+      <RoundIcon onPress={leaveCoach}><ArrowL size={18} /></RoundIcon>
       <View style={{ flex: 1 }}>
         <Eyebrow>Fitness · Live coach</Eyebrow>
         <Text style={[type.h1, { color: colors.ink, marginTop: 4 }]}>{queue ? title : 'AI Gym Coach'}</Text>
@@ -258,7 +270,7 @@ export default function GymCoach() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Check size={18} color={colors.accentFrom} /><Text style={[type.label, { color: colors.accentFrom }]}>{summary.sets ? 'Saved to your health record' : 'Session ended'}</Text></View>
       <Text style={[type.h1, { color: colors.onDark }]}>{summary.title}</Text>
       <Text style={[type.body, { color: colors.onDarkMuted }]}>{summary.sets} sets · {summary.reps} reps · {Math.floor(summary.seconds / 60)}m {summary.seconds % 60}s · about {summary.kcal} kcal (estimate)</Text>
-      <PrimaryButton label="Back to trainer" onPress={() => router.back()} />
+      <PrimaryButton label="Back to trainer" onPress={leaveCoach} />
     </DarkCard>
   );
 

@@ -49,6 +49,10 @@ function Choice({ label, value, options, onChange }: { label: string; value?: st
 
 export default function DoctorPortal() {
   const session = useSession('doctor');
+  return <DoctorWorkspace key={session.token ?? 'guest'} session={session} />;
+}
+
+function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }) {
   const [key, setKey] = useState('');
   const [cases, setCases] = useState<RecordCase[] | null>(null); const [caseId, setCaseId] = useState<number>();
   const [planDx, setPlanDx] = useState(''); const [planTests, setPlanTests] = useState(''); const [planMeds, setPlanMeds] = useState('');
@@ -69,11 +73,19 @@ export default function DoctorPortal() {
   });
   const reportValues = () => Object.fromEntries(report.split('\n').map(l => l.split(':')).filter(p => p.length >= 2 && p[0].trim()).map(p => [p[0].trim(), p.slice(1).join(':').trim()]));
   const approved = session.user?.role === 'doctor' && session.user.status === 'approved';
-  const auth = (): DoctorAuth => (approved ? { token: session.token, key } : { key });
-  const canUse = pinOk;
+  const auth = (): DoctorAuth => (approved ? { token: session.token } : { key });
+  const canUse = approved || (__DEV__ && pinOk);
   async function enterPin() {
     setChecking(true); setPinMsg('');
-    try { setPinOk(await checkPin(key)); setPinMsg('Wrong PIN.'); } catch (e) { setPinMsg(e instanceof Error ? e.message : 'Could not check the PIN.'); } finally { setChecking(false); }
+    try {
+      const valid = await checkPin(key.trim());
+      setPinOk(valid);
+      if (!valid) setPinMsg('Wrong PIN.');
+    } catch (e) {
+      setPinMsg(e instanceof Error ? e.message : 'Could not check the PIN.');
+    } finally {
+      setChecking(false);
+    }
   }
   const loadCases = useCallback(async () => {
     if (!approved || !session.token) return;
@@ -115,7 +127,7 @@ export default function DoctorPortal() {
     try { set(await f()); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(''); }
   }
 
-  if (!pinOk) return (
+  if (!canUse) return (
     <Screen>
       <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityRole="button" accessibilityLabel="Back"
         style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 10, paddingRight: 12 }}>
@@ -124,12 +136,27 @@ export default function DoctorPortal() {
       </Pressable>
       <Eyebrow>Doctor workspace</Eyebrow>
       <Text style={[type.h1, { color: colors.ink, marginTop: 6 }]}>Doctor Desk</Text>
-      <Card style={{ marginTop: 16, gap: 12 }}>
-        <Text style={[type.h3, { color: colors.ink }]}>Enter the doctor PIN</Text>
-        <Field label="PIN" value={key} onChangeText={setKey} secureTextEntry keyboardType="number-pad" autoCapitalize="none" onSubmitEditing={enterPin} />
-        {!!pinMsg && <Text style={[type.small, { color: colors.sos }]}>{pinMsg}</Text>}
-        <PrimaryButton label={checking ? 'Checking…' : 'Open doctor portal'} disabled={checking || key.length < 4} onPress={enterPin} />
-      </Card>
+      {!session.ready ? <ActivityIndicator color={colors.accent} /> : session.user ? (
+        <Card style={{ marginTop: 16, gap: 12 }}>
+          <Text style={type.body}>{session.user.name}</Text>
+          <Banner tone="warn" text={session.user.role !== 'doctor'
+            ? 'Sign in with a doctor account to open this workspace.'
+            : session.user.status === 'pending'
+              ? 'Your doctor account is waiting for administrator approval.'
+              : 'Your doctor account is inactive. Contact the Curanex team.'} />
+          <GhostButton label="Log out" onPress={session.logout} />
+        </Card>
+      ) : (
+        <AuthCard role="doctor" title="Doctor sign in" onDone={session.save} />
+      )}
+      {__DEV__ && !session.user && (
+        <Card style={{ marginTop: 16, gap: 12 }}>
+          <Text style={[type.h3, { color: colors.ink }]}>Enter the doctor PIN</Text>
+          <Field label="PIN" value={key} onChangeText={setKey} secureTextEntry keyboardType="number-pad" autoCapitalize="none" onSubmitEditing={enterPin} />
+          {!!pinMsg && <Text style={[type.small, { color: colors.sos }]}>{pinMsg}</Text>}
+          <PrimaryButton label={checking ? 'Checking…' : 'Open doctor portal'} disabled={checking || key.length < 4} onPress={enterPin} />
+        </Card>
+      )}
       <Disclaimer>For doctors only. Patients use the AI Doctor in the Curanex app.</Disclaimer>
     </Screen>
   );
@@ -149,7 +176,7 @@ export default function DoctorPortal() {
 
       {!session.ready ? <ActivityIndicator color={colors.accent} style={{ marginTop: 16 }} /> : !session.user ? (
         <>
-          <Card style={{ marginTop: 16 }}><Text style={[type.small, { color: colors.muted }]}>The AI workspace below is open. Log in only to see cases patients shared with you and send them your plan.</Text></Card>
+          <Card style={{ marginTop: 16 }}><Text style={[type.small, { color: colors.muted }]}>Sign in with an approved doctor account to view shared cases and send plans.</Text></Card>
           <AuthCard role="doctor" title="Doctor log in (optional)" onDone={session.save} />
         </>
       ) : (
