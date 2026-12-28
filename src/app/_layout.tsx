@@ -1,6 +1,7 @@
+import { previewOnly } from '../lib/api';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Onest_400Regular, Onest_500Medium, Onest_600SemiBold, Onest_700Bold } from '@expo-google-fonts/onest';
 import { PlayfairDisplay_500Medium, PlayfairDisplay_600SemiBold } from '@expo-google-fonts/playfair-display';
@@ -16,6 +17,13 @@ export default function RootLayout() {
       <HealthProvider>
         <DoctorProvider>
         <StatusBar style="dark" />
+        {previewOnly && (
+          <View style={{ backgroundColor: colors.ink, paddingHorizontal: 12, paddingVertical: 8 }}>
+            <Text style={{ color: '#fff', textAlign: 'center', fontSize: 13 }}>
+              Website preview · Demo data only. Screening and cloud sync are offline. Do not enter health information.
+            </Text>
+          </View>
+        )}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />

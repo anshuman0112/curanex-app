@@ -1,3 +1,4 @@
+import { previewOnly } from '../lib/api';
 import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,9 +25,9 @@ export default function Onboarding() {
           <View style={{ gap: 14 }}>
             <Text style={[type.hero, { color: colors.onDark, fontSize: 44, lineHeight: 48 }]}>Intelligent care,{'\n'}always within reach.</Text>
             <Text style={[type.body, { color: colors.onDarkMuted }]}>An AI doctor, nutritionist, trainer and emergency lifeline that share one picture of your health.</Text>
-            <PrimaryButton label="Get started" onPress={() => setStep(0)} style={{ marginTop: 8 }} />
+            {!previewOnly && <PrimaryButton label="Get started" onPress={() => setStep(0)} style={{ marginTop: 8 }} />}
             <GhostButton dark label="Explore with a demo profile" onPress={() => { loadDemo(); router.replace('/'); }} style={{ alignSelf: 'flex-start' }} />
-            <Text style={[type.small, { color: colors.onDarkMuted, marginTop: 6 }]}>Your data stays on this device unless you use AI features. Curanex gives guidance, not diagnosis.</Text>
+            <Text style={[type.small, { color: colors.onDarkMuted, marginTop: 6 }]}>{previewOnly ? 'Explore with the sample profile. Use fictional details only.' : "Your data stays on this device unless you use AI features. Curanex gives guidance, not diagnosis."}</Text>
           </View>
         </View>
       </SafeAreaView>
