@@ -315,3 +315,15 @@ def test_home_care_model_selects_only_supplied_items(client, key):
         text = result["answer"][0]["text"]
         assert "honey" in text and "invented" not in text and "humidifier" not in text
         assert "breathing" in result["note"]
+
+
+def test_home_food_followup_is_patient_friendly_and_respects_limits(client, key):
+    req = {"case": {"patient": {"age": 32}, "symptoms": "cough and sore throat"},
+           "question": "Should I avoid cold items and drink soup?", "working_diagnosis": "Acute Bronchitis"}
+    with patch("api.knowledge.answer.ask_json", return_value=None):
+        reply = client.post("/doctor/ask", json=req, headers=key).json()["answer"][0]
+        assert "warm soup" in reply["text"] and "If cold drinks irritate" in reply["text"]
+        assert any(ref["source"] == "Mayo Clinic" for ref in reply["sources"])
+        req["case"]["patient"]["kidney_disease"] = True
+        reply = client.post("/doctor/ask", json=req, headers=key).json()
+        assert not reply["answer"] and "fluid restrictions" in reply["note"]

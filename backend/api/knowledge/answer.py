@@ -15,7 +15,7 @@ from functools import lru_cache
 from api.knowledge.drugs import medicine_card
 from api.knowledge.guard import clean, deidentify, no_dose, safe_case
 from api.knowledge.llm import ask_json
-from api.knowledge.home_care import HOME_CARE, guide
+from api.knowledge.home_care import home_question, guide
 from api.knowledge.search import search, chapters, label_names, clinical_titles
 from api.knowledge.references import chapter, matching_chapters, positive_findings, sentences, topics, evaluation_lines, requested_topic
 from api.knowledge.verify import _words, keep_supported, normalise
@@ -418,7 +418,7 @@ def ask(case: dict, question: str, history: list[dict] | None = None, working_di
     out["emergency"] = out["emergency"] or red_flag(question)
     if out["emergency"]:
         return out | {"note": "Prioritize emergency assessment."}
-    if HOME_CARE.search(question):
+    if home_question(question):
         explicit = requested_topic(question)
         condition = explicit or working_diagnosis
         result = guide(case, _findings(case), question, condition, ask_json)
