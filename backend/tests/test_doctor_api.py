@@ -54,7 +54,7 @@ def test_unsupported_diagnosis_goes_to_also_consider(client, key):
     with patch("api.knowledge.answer.search", return_value=PASSAGES[:1]), patch("api.knowledge.answer.ask_json", side_effect=lambda *a, **k: next(replies)):
         body = client.post("/doctor/differential", json=CASE, headers=key).json()
     assert [d["disease"] for d in body["supported"]] == ["Community-acquired pneumonia"]
-    assert body["also_consider"] == ["Dengue"]
+    assert body["also_consider"] == []
 
 
 def test_treatment_asks_for_missing_details_first(client, key):
@@ -102,8 +102,8 @@ def test_chat_keeps_cited_points_and_strips_ai_doses(client, key):
     with patch("api.knowledge.answer.search", return_value=PASSAGES), patch("api.knowledge.answer.ask_json", return_value=reply):
         body = client.post("/doctor/ask", json={"case": CASE, "question": "Do I need an X-ray?", "history": []}, headers=key).json()
     assert [a["text"] for a in body["answer"]] == ["Chest radiography is required to confirm community-acquired pneumonia."]
-    assert body["general"] == ["Consider local resistance patterns."]
-    assert body["dropped"] == 2
+    assert body["general"] == []
+    assert body["dropped"] == 3
 
 
 def test_pin_check_and_wrong_pin_lockout(client, monkeypatch):
@@ -124,3 +124,38 @@ def test_reference_failure_is_retryable(client, key):
             patch.dict("os.environ", {"HOSTED_DOCTOR_LIBRARY": "1"}):
         r = client.post("/doctor/tests", json=CASE, headers=key)
     assert r.status_code == 503 and r.json()["detail"] == "Library offline"
+
+def test_short_fever_with_history_asks_for_exam_instead_of_broad_panel(client, key):
+    case = {"patient": {"age": 32, "sex": "male", "current_medicines": ["dolo"]},
+            "symptoms": "fever from 3 days and 102 degree", "history": "liitle cough and vomiting and nose watering"}
+    with patch("api.knowledge.answer.search") as search, patch("api.knowledge.answer.ask_json") as generate:
+        result = client.post("/doctor/tests", json=case, headers=key).json()
+    assert result["tests"] == [] and "temperature" in result["note"]
+    search.assert_not_called()
+    generate.assert_not_called()
+
+
+def test_history_is_searched_and_unrelated_workups_are_rejected(client, key):
+    case = {**CASE, "symptoms": "fever for three days", "history": "cough, dyspnea and crackles"}
+    unrelated = PASSAGES[0] | {"id": "p3", "title": "Fever of Unknown Origin",
+                "text": "A patient with cough and fever should have an abdominal CT scan."}
+    reply = {"tests": [
+        {"test": "Abdominal CT scan", "text": unrelated["text"], "cite": ["p3"]},
+        {"test": "HIV testing", "text": PASSAGES[0]["text"], "cite": ["p1"]},
+        {"test": "Chest X-ray", "text": PASSAGES[0]["text"], "cite": ["p1"]},
+    ]}
+    with patch("api.knowledge.answer.search", return_value=[unrelated, PASSAGES[0]]) as lookup, \
+            patch("api.knowledge.answer.ask_json", return_value=reply) as ai, \
+            patch("api.knowledge.answer._online_reference", return_value=[]):
+        result = client.post("/doctor/tests", json=case, headers=key).json()
+    assert "crackles" in lookup.call_args.args[0]
+    assert "Fever of Unknown Origin" not in ai.call_args.args[1]
+    assert [item["test"] for item in result["tests"]] == ["Chest X-ray"]
+
+
+def test_no_unsourced_clinical_chat(client, key):
+    with patch("api.knowledge.answer.search", return_value=[]), patch("api.knowledge.answer.ask_json") as generate:
+        data = client.post("/doctor/ask", json={"case": CASE, "question": "Could it be pneumonia?"}, headers=key).json()
+    assert data["answer"] == data["general"] == []
+    assert data["note"]
+    generate.assert_not_called()

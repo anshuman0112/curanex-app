@@ -22,14 +22,23 @@ class LibraryUnavailable(Exception):
 
 def hosted_index() -> Path:
     """Only accept the complete SQLite file that matches the release manifest."""
+    return _restore(MANIFEST, ".db")
+
+
+def semantic_assets() -> tuple[Path, Path]:
+    return (_restore(MANIFEST.with_name("embeddings.npy.json"), ".npy"),
+            _restore(MANIFEST.with_name("embedding_ids.json.json"), ".json"))
+
+
+def _restore(manifest: Path, extension: str) -> Path:
     with _lock:
         temporary = None
         try:
-            meta = json.loads(MANIFEST.read_text())
+            meta = json.loads(manifest.read_text())
             digest = meta["sha256"]
             directory = Path(gettempdir()) / "curanex-knowledge"
             directory.mkdir(mode=0o700, exist_ok=True)
-            target = directory / f"{digest}.db"
+            target = directory / f"{digest}{extension}"
             if target.is_file():
                 return target
             url = os.environ["SUPABASE_URL"].rstrip("/")

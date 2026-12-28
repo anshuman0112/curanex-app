@@ -13,7 +13,8 @@ from functools import lru_cache
 import numpy as np
 
 from knowledge.common import DATA
-from api.knowledge.library import hosted_index
+from api.knowledge.library import hosted_index, semantic_assets, LibraryUnavailable
+from api.core.logging import log
 
 DB = DATA / "library.db"
 EMB = DATA / "embeddings.npy"
@@ -25,12 +26,14 @@ STOP = {"the", "and", "for", "with", "from", "this", "that", "have", "has", "had
 
 @lru_cache(maxsize=1)
 def _vectors() -> tuple[np.ndarray, list[str]] | None:
+    if os.getenv("HOSTED_DOCTOR_LIBRARY") == "1":
+        matrix, ids = semantic_assets()
+        return np.load(matrix, mmap_mode="r", allow_pickle=False).astype(np.float32, copy=False), json.loads(ids.read_text())
     if not (EMB.exists() and EMB_IDS.exists()):
         return None
     return np.load(EMB).astype(np.float32), json.loads(EMB_IDS.read_text())
 
 
-@lru_cache(maxsize=1)
 def _embedder():
     from api.orchestrator.retriever import warming_up, get_embedder
 
@@ -73,8 +76,12 @@ def search(query: str, k: int = 8, sources: tuple[str, ...] | None = None, pool:
     for i, r in enumerate(kw):
         ranks[r["id"]] = ranks.get(r["id"], 0) + 1 / (RRF_K + i + 1)
     sims: dict[str, float] = {}
-    vec = _vectors()
-    embed = _embedder() if vec else None
+    try:
+        vec = _vectors()
+        embed = _embedder() if vec else None
+    except (LibraryUnavailable, OSError, ValueError, RuntimeError, ImportError) as exc:
+        log.warning("doctor_keyword_only", error=type(exc).__name__)
+        vec = embed = None
     if vec and embed:
         matrix, ids = vec
         q = np.asarray(embed([query]), dtype=np.float32)[0]

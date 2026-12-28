@@ -19,7 +19,7 @@ from api.knowledge.search import search
 from api.knowledge.verify import _words, keep_supported, normalise
 from api.safety.rules import red_flag
 
-AVOID = re.compile(r"contraindicat|avoid|not recommended|should not|do not use|must not|discontinu|withh[oe]ld", re.I)
+AVOID = re.compile(r"contraindicat|\bavoid|not recommended|should not|do not use|must not|discontinu|withh[oe]ld", re.I)
 
 CHILD = re.compile(r"pediatric|paediatric|neonat|infant|childhood|newborn|in children", re.I)
 
@@ -90,23 +90,100 @@ def _online_reference(title: str) -> list[dict]:
              "licence": "Link only", "title": found["title"], "url": found["url"]}]
 
 
+_FUO = re.compile(r"\b(?:fever of (?:unknown|undetermined) origin|fuo|puo|pyrexia of unknown origin)\b", re.I)
+_SHORT_FEVER = re.compile(r"\b(?:[1-7]|one|two|three|four|five|six|seven)\s*[- ]?(?:days?|d)\b", re.I)
+_RESP = re.compile(r"\b(?:cough(?:ing)?|runny nose|rhinorrh?ea|nose watering|nasal congestion|sore throat|sneezing)\b", re.I)
+_EXAM = re.compile(r"\b(?:dyspnea|shortness of breath|difficulty breathing|breathless(?:ness)?|chest pain|crackles|tachypnea|"
+                   r"low oxygen|hypoxi[ac]|dehydrat\w+|cannot keep fluids down|immunocompromised|immunosuppressed|"
+                   r"neutropeni[ac]|transplant|chemotherapy|travelled|traveled|exposure|outbreak|hospitalized|admitted|pregnan\w*)\b", re.I)
+
+
+def _findings(case: dict) -> str:
+    report = " ".join(f"{k} {v}" for k, v in (case.get("report") or {}).items())
+    return " ".join(filter(None, [case.get("symptoms"), case.get("history"), report]))
+
+
+def _query(text: str) -> str:
+    text = re.sub(r"\b(?:little|mild|degree[s]?|days?|weeks?|from|since|evaluation|diagnosis|tests?|taking|medicine|severe|having|patient)\b", " ", text, flags=re.I)
+    text = re.sub(r"\bnose watering\b", "runny nose rhinorrhea", text, flags=re.I)
+    return " ".join(text.split())
+
+
+def _matching(hits: list[dict], findings: str, age: int | None) -> list[dict]:
+    usable = []
+    for hit in hits:
+        if _FUO.search(hit["title"] + " " + hit["section"]) and not _FUO.search(findings):
+            continue
+        if age is not None and age >= 18 and CHILD.search(hit["title"]):
+            continue
+        if _words(findings) & _words(hit["text"] + " " + hit["title"]):
+            usable.append(hit)
+    return usable
+
+
+def _test_terms(name: str) -> set[str]:
+    words = re.findall(r"[a-z]+(?:-[a-z]+)?", re.sub(r"\([^)]*\)", "", name.lower()))
+    aliases = {"x-ray": "radiography", "xray": "radiography", "radiograph": "radiography", "radiographs": "radiography"}
+    return {aliases.get(w, w) for w in words if w not in {"a", "an", "of", "the", "for", "and", "or", "test", "tests"}}
+
+
+def _test_matches(item: dict, passage: dict, findings: str) -> bool:
+    name = item.get("test")
+    if not isinstance(name, str) or not name.strip():
+        return False
+    terms = _test_terms(name)
+    if not terms or not terms.issubset(_test_terms(passage["text"])):
+        return False
+    positive = re.sub(r"\b(?:no|denies|without|negative for)\s+[^.,;\n]+", " ", findings, flags=re.I)
+    matches = _words(positive) & _words(passage["text"])
+    return bool(matches - {"fever", "day", "history", "degree", "little", "mild", "high", "low", "test", "evaluation", "diagnosis"})
+
+
 def suggest_tests(case: dict) -> dict:
     case = safe_case(case)
-    passages = _passages(search(f"{case.get('symptoms', '')} evaluation diagnosis tests", k=10, sources=("StatPearls",)))
+    findings = _findings(case)
     out = {"stage": "tests", "emergency": _emergency(case), "missing_info": missing_info(case, "tests"), "tests": [], "dropped": 0}
+    fever = re.search(r"\b(?:fever|fevr|febrile|pyrexia)\b", findings, re.I)
+    patient = case.get("patient") or {}
+    if (fever and _SHORT_FEVER.search(findings) and not out["emergency"] and not case.get("report")
+            and not _EXAM.search(findings) and not patient.get("pregnant") and not _FUO.search(findings)
+            and (_RESP.search(findings) or len(_words(findings)) <= 4)):
+        return out | {"note": "There is too little detail to choose specific tests for this short fever. "
+                      "Confirm the temperature and unit, breathing rate, oxygen saturation, lung exam, ability to keep fluids down "
+                      "and relevant exposures. Add the findings to History and retry. Arrange prompt clinical assessment."}
+    if out["missing_info"] and not out["emergency"]:
+        return out | {"note": "Add the missing patient details before choosing investigations."}
+    hits = search(_query(findings), k=24, sources=("StatPearls",))
+    passages = _passages(_matching(hits, findings, patient.get("age"))[:10])
     if not passages:
-        return out | {"note": "No matching passages in the library."}
-    # Supplement citations with live reading links, never use an unverified snippet as evidence.
-    out["reading"] = _online_reference(next(iter(passages.values()))["title"])
-    reply = ask_json(f"You help a doctor choose investigations. {RULES} JSON: "
-                     '{"tests": [{"test": "name", "text": "why, from the passage", "cite": ["id"]}]}',
+        return out | {"note": "No matching evidence. Clarify the symptom duration, exposures and examination findings."}
+    reply = ask_json(f"You help a doctor choose investigations. {RULES} "
+                     "Return zero to three initial investigations only. Use duration, history, examination and report. "
+                     "Do not infer signs, risk factors, diagnoses or prior workups. Never copy test panels. "
+                     "A source must name the test and link it to an actual finding. "
+                     "Exclude specialist follow-up and rare diseases without specific evidence. "
+                     "If uncertain, return an empty tests list. JSON: "
+                     '{"tests": [{"test": "single test name from passage", "text": "why it applies to the finding", "cite": ["id"]}]}',
                      f"<case>{case_text(case)}</case>\n\nPassages:\n{_numbered(passages)}") or {}
     if not reply:
-        return out | {"note": "The AI service could not answer. Please retry. The library references below are available for review.",
-                      "reading": _cite(passages, list(passages)[:3]) + out["reading"]}
+        return out | {"note": "The AI service could not answer. Please retry."}
     kept, dropped = keep_supported(reply.get("tests") or [], passages)
-    out["tests"] = [{"test": t.get("test", ""), "why": t["text"], "sources": _cite(passages, t["cite"])} for t in kept]
+    seen = set()
+    for item in kept:
+        citations = [pid for pid in item["cite"] if _test_matches(item, passages[pid], findings)]
+        key = frozenset(_test_terms(item["test"])) if citations else None
+        if not citations or key in seen:
+            dropped += 1
+            continue
+        seen.add(key)
+        out["tests"].append({"test": item["test"], "why": item["text"], "sources": _cite(passages, citations)})
+        if len(out["tests"]) == 3:
+            break
     out["dropped"] = dropped
+    if out["tests"]:
+        out["reading"] = _online_reference(out["tests"][0]["sources"][0]["title"])
+    else:
+        out["note"] = "No test met the evidence and case-relevance checks. Add relevant exam findings or exposure history."
     return out
 
 
@@ -114,18 +191,24 @@ def differential(case: dict) -> dict:
     case = safe_case(case)
     out = {"stage": "differential", "emergency": _emergency(case), "missing_info": missing_info(case, "differential"),
            "supported": [], "also_consider": [], "dropped": 0}
-    proposed = ask_json("You are helping a doctor. List the most likely diagnoses for this case, most likely first. "
+    findings = _findings(case)
+    proposed = ask_json("You are helping a doctor review possible conditions. Use the reported duration, exam and relevant exposures. "
+                        "Do not infer absent findings. Omit rare or chronic conditions without a specific clue. "
+                        "If the case is too sparse, return an empty list. "
                         f"At most {MAX_CANDIDATES}. JSON only: " '{"candidates": ["disease name"]}', f"<case>{case_text(case)}</case>") or {}
-    candidates = [str(c).strip() for c in (proposed.get("candidates") or []) if str(c).strip()][:MAX_CANDIDATES]
-    findings = f"{case.get('symptoms', '')} " + " ".join(f"{k} {v}" for k, v in (case.get("report") or {}).items())
-    for disease in candidates:
-        passages = _passages(search(f"{disease} {findings}", k=4, sources=("StatPearls",)))
+    candidates = [c.strip() for c in (proposed.get("candidates") or []) if isinstance(c, str) and c.strip()
+                  and (not _FUO.search(c) or _FUO.search(findings))][:MAX_CANDIDATES]
+    for disease in dict.fromkeys(candidates):
+        hits = search(f"{disease} {_query(findings)}", k=10, sources=("StatPearls",))
+        passages = _passages([h for h in _matching(hits, findings, (case.get("patient") or {}).get("age"))
+                              if _words(disease) & _words(h["title"] + " " + h["text"])][:4])
         reply = ask_json(f"Check whether the passages support this diagnosis for this case. {RULES} JSON: "
                          '{"evidence": [{"text": "finding from the case that the passage links to this disease", "cite": ["id"]}]}',
                          f"Diagnosis: {disease}\n<case>{case_text(case)}</case>\n\nPassages:\n{_numbered(passages)}") if passages else None
         kept, dropped = keep_supported((reply or {}).get("evidence") or [], passages)
         # evidence must also be about THIS patient: it has to share a finding word with the case (symptoms or report)
-        relevant = [e for e in kept if _words(e["text"]) & _words(findings)]
+        relevant = [e for e in kept if _words(e["text"]) & _words(findings)
+                    and _words(disease) & _words(e["text"])]
         dropped += len(kept) - len(relevant)
         kept = relevant
         out["dropped"] += dropped
@@ -133,9 +216,9 @@ def differential(case: dict) -> dict:
             out["supported"].append({"disease": disease, "evidence": [{"text": e["text"], "sources": _cite(passages, e["cite"])} for e in kept],
                                      "support": len(kept)})
         else:
-            out["also_consider"].append(disease)
-    # keep the AI's likelihood order (most likely first). Sorting by passage count put e.g. NTM above a CBNAAT-proven TB (5-case run 2026-11-12)
-    out["note"] = "'Also consider' names were suggested by the AI but not confirmed by the library; no treatment is given for them."
+            out["dropped"] += 1
+    out["note"] = ("These are possibilities for clinical review, not confirmed diagnoses." if out["supported"]
+                   else "No potential condition had enough matching evidence. Add more clinical findings.")
     return out
 
 
@@ -159,7 +242,8 @@ def treatment(case: dict, disease: str) -> dict:
         out[key] = [{"text": k["text"], "sources": _cite(passages, k["cite"])} for k in kept]
         out["dropped"] += dropped
     meds, dropped = keep_supported(reply.get("medicines") or [], passages)
-    out["dropped"] += dropped
+    meds, with_dose = no_dose(meds)
+    out["dropped"] += dropped + with_dose
     patient = case.get("patient") or {}
     for m in meds:
         name = str(m.get("name") or "").strip()
@@ -177,32 +261,36 @@ def treatment(case: dict, disease: str) -> dict:
 
 
 def ask(case: dict, question: str, history: list[dict] | None = None) -> dict:
-    """Doctor chat about one patient. Library first: every answer line must be supported by the passage it cites.
-    If the library does not cover it, the AI may add short general points, shown apart as "not verified by the library". No AI doses."""
+    """Doctor chat about one patient. Require cited evidence for every answer line."""
     case = safe_case(case)
     question = deidentify(clean(question, 1000))
     earlier = "\n".join(f"{'Doctor' if h.get('role') == 'doctor' else 'Assistant'}: {deidentify(clean(str(h.get('text', '')), 600))}"
                          for h in (history or [])[-6:])
     out = {"stage": "ask", "emergency": _emergency(case), "answer": [], "general": [], "dropped": 0}
     age = (case.get("patient") or {}).get("age")
-    group = "" if not isinstance(age, (int, float)) else ("child" if age < 18 else "adult")  # keeps paediatric chapters out for adults
-    hits = search(f"{group} {question} {case.get('symptoms', '')}".strip(), k=16)
-    if group == "adult":  # an adult case should never be answered from a paediatric/neonatal chapter (seen in testing 2026-11-13)
-        hits = [h for h in hits if not CHILD.search(h["title"])]
+    findings = _findings(case)
+    query = _query(f"{question} {findings}")
+    hits = _matching(search(query, k=24), query, age)
+    # Prioritise the question over unrelated generic passages in a long case.
+    terms = _words(_query(question))
+    hits.sort(key=lambda h: len(terms & _words(h["title"])), reverse=True)
     passages = _passages(hits[:8])
     chat = f"<chat>{earlier}</chat>\n" if earlier else ""
-    library = _numbered(passages) if passages else "(none)"
-    reply = ask_json("You are a clinical assistant answering a doctor's question about this patient. " + RULES + " Do not write any dose. "
-                     "Put library-supported points in answer. Only if the passages do not answer the question, add at most 3 short general points "
-                     "from standard medical knowledge in general (no citations, no doses). JSON: "
-                     '{"answer": [{"text": "point from the passages", "cite": ["id"]}], "general": ["point"]}',
+    if not passages:
+        return out | {"note": "No matching references. Please clarify the symptoms, their duration and relevant exam findings."}
+    library = _numbered(passages)
+    reply = ask_json("Answer a clinician's question using only the supplied references. " + RULES +
+                     " No doses. Avoid diagnosing from limited symptoms. Do not infer facts about a medicine from a brand name. "
+                     "Return up to three directly relevant, short observations. Cite each one. Return an empty answer if uncertain. JSON: "
+                     '{"answer": [{"text": "point from the passage", "cite": ["id"]}]}',
                      f"<case>{case_text(case)}</case>\n{chat}<question>{question}</question>\n\nPassages:\n{library}") or {}
     kept, dropped = keep_supported(reply.get("answer") or [], passages)
     kept, with_dose = no_dose(kept)
     out["answer"] = [{"text": k["text"], "sources": _cite(passages, k["cite"])} for k in kept]
-    general, gen_dose = no_dose([{"text": str(g)} for g in (reply.get("general") or [])[:3] if str(g).strip()])
-    out["general"] = [g["text"] for g in general]
-    out["dropped"] = dropped + with_dose + gen_dose
-    if not out["answer"] and not out["general"]:
-        out["note"] = "No answer could be supported. Try asking more specifically."
+    out["dropped"] = dropped + with_dose + len(reply.get("general") or [])
+    if not out["answer"]:
+        out["note"] = "I could not substantiate a case-specific answer. Review these references or add the symptom duration and examination findings."
+        out["reading"] = _cite(passages, list(passages)[:2])
+    if hits:
+        out["reading"] = out.get("reading", []) + _online_reference(hits[0]["title"])
     return out

@@ -42,7 +42,7 @@ export const findDiseases = (a: DoctorAuth, c: Case) => call<DiffReply>('/doctor
 export const planTreatment = (a: DoctorAuth, c: Case, disease: string) => call<TreatReply>('/doctor/treatment', a, { case: c, disease });
 
 export type ChatTurn = { role: 'doctor' | 'ai'; text: string };
-export type AskReply = { emergency: string | null; answer: { text: string; sources: Source[] }[]; general: string[]; dropped: number; note?: string };
+export type AskReply = { reading?: Source[]; emergency: string | null; answer: { text: string; sources: Source[] }[]; general: string[]; dropped: number; note?: string };
 export const askAI = (a: DoctorAuth, c: Case, question: string, history: ChatTurn[]) => call<AskReply>('/doctor/ask', a, { case: c, question, history });
 export async function checkPin(pin: string): Promise<boolean> {
   const r = await fetch(`${API_URL}/doctor/check`, { headers: { 'X-Doctor-Key': pin } });

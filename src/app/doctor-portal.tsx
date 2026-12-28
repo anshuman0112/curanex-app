@@ -112,7 +112,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
     if (q.length < 2 || asking) return;
     if (!canUse) { setError('Enter the doctor PIN first.'); return; }
     if (symptoms.trim().length < 3) { setError("Write the patient's symptoms first (or open a shared case), then ask."); return; }
-    const history: ChatTurn[] = chat.flatMap(t => [{ role: 'doctor' as const, text: t.q }, ...(t.a ? [{ role: 'ai' as const, text: [...t.a.answer.map(x => x.text), ...t.a.general].join(' ') }] : [])]);
+    const history: ChatTurn[] = chat.flatMap(t => [{ role: 'doctor' as const, text: t.q }, ...(t.a ? [{ role: 'ai' as const, text: t.a.answer.map(x => x.text).join(' ') }] : [])]);
     setChat(c => [...c, { q }]); setQuestion(''); setAsking(true);
     try { const a = await askAI(auth(), theCase(), q, history); setChat(c => c.map((t, i) => (i === c.length - 1 ? { ...t, a } : t))); }
     catch (e) { setChat(c => c.map((t, i) => (i === c.length - 1 ? { ...t, error: e instanceof Error ? e.message : 'No answer.' } : t))); }
@@ -123,6 +123,8 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
   async function run<T>(step: string, f: () => Promise<T>, set: (v: T) => void) {
     if (!canUse) { setError('Enter the doctor PIN first.'); return; }
     if (symptoms.trim().length < 3) { setError('Describe the symptoms first.'); return; }
+    if (step === 'tests') setTests(undefined);
+    if (step === 'diff') { setDiff(undefined); setTreat(undefined); }
     setBusy(step); setError('');
     try { set(await f()); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(''); }
   }
@@ -226,23 +228,18 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
       {diff && (
         <Card style={{ marginTop: 12, gap: 10 }}>
           {diff.emergency && <Banner tone="sos" text={`Emergency sign: ${diff.emergency}`} />}
-          <Text style={[type.h3, { color: colors.ink }]}>Likely diseases (supported by the library)</Text>
+          <Text style={[type.h3, { color: colors.ink }]}>Possible conditions for review</Text>
           {!diff.supported.length && <Text style={[type.small, { color: colors.muted }]}>None of the suggested diseases was supported by the library for these findings.</Text>}
           {diff.supported.map(d => (
             <View key={d.disease} style={s.item}>
               <Text style={[type.body, { color: colors.ink, fontFamily: fonts.medium }]}>{d.disease}</Text>
               <Text style={[type.small, { color: colors.muted }]}>{d.support} supporting statement(s)</Text>
               {d.evidence.slice(0, 3).map(e => <View key={e.text}><Text style={[type.small, { color: colors.fg }]}>• {e.text}</Text><Sources items={e.sources} /></View>)}
-              <PrimaryButton label={busy === `treat:${d.disease}` ? 'Working…' : 'Treatment for this'} disabled={!!busy} style={{ marginTop: 6 }}
+              <PrimaryButton label={busy === `treat:${d.disease}` ? 'Working…' : 'Review treatment references'} disabled={!!busy} style={{ marginTop: 6 }}
                 onPress={() => run(`treat:${d.disease}`, () => planTreatment(auth(), theCase(), d.disease), setTreat)} />
             </View>
           ))}
-          {!!diff.also_consider.length && (
-            <View style={{ gap: 4 }}>
-              <Text style={[type.label, { color: colors.muted }]}>Also consider (not confirmed by the library, no treatment given)</Text>
-              <Text style={[type.small, { color: colors.fg }]}>{diff.also_consider.join(' · ')}</Text>
-            </View>
-          )}
+          {!!diff.note && <Text style={[type.small, { color: colors.muted }]}>{diff.note}</Text>}
         </Card>
       )}
 
@@ -296,8 +293,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
               {!!t.error && <Text style={[type.small, { color: colors.sos }]}>{t.error}</Text>}
               {!!t.a?.emergency && <Banner tone="sos" text={t.a.emergency} />}
               {t.a?.answer.map(x => <View key={x.text} style={{ gap: 2 }}><Text style={[type.small, { color: colors.fg }]}>{x.text}</Text><Sources items={x.sources} /></View>)}
-              {!!t.a?.general.length && <Text style={[type.label, { color: colors.muted }]}>General AI knowledge (not found in the library, check before use)</Text>}
-              {t.a?.general.map(g => <Text key={g} style={[type.small, { color: colors.muted }]}>• {g}</Text>)}
+              {!!t.a?.reading?.length && <Sources items={t.a.reading} />}
               {!!t.a?.note && <Text style={[type.small, { color: colors.muted }]}>{t.a.note}</Text>}
             </View>
           </View>
