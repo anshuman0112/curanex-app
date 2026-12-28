@@ -1,12 +1,102 @@
 {
-  "framework": null,
-  "buildCommand": "npm run export:web",
-  "outputDirectory": "dist",
+  "services": {
+    "web": {
+      "root": ".",
+      "installCommand": "npm ci --no-audit --no-fund",
+      "buildCommand": "npm run export:web",
+      "outputDirectory": "dist",
+      "rewrites": [
+        {
+          "source": "/((?!api/|_expo/|assets/).*)",
+          "destination": "/index.html"
+        }
+      ]
+    },
+    "api": {
+      "root": "backend",
+      "runtime": "container",
+      "entrypoint": "Dockerfile",
+      "command": [
+        "uvicorn",
+        "main:app",
+        "--port",
+        "80",
+        "--host",
+        "0.0.0.0"
+      ],
+      "bindings": [
+        {
+          "type": "service",
+          "service": "tabular",
+          "format": "url",
+          "env": "WORKER_TABULAR_URL"
+        },
+        {
+          "type": "service",
+          "service": "torch",
+          "format": "url",
+          "env": "WORKER_TORCH_URL"
+        },
+        {
+          "type": "service",
+          "service": "tf",
+          "format": "url",
+          "env": "WORKER_TF_URL"
+        }
+      ]
+    },
+    "tabular": {
+      "root": "backend",
+      "runtime": "container",
+      "entrypoint": "workers/tabular/Dockerfile",
+      "command": [
+        "uvicorn",
+        "workers.common.server:app",
+        "--port",
+        "80",
+        "--host",
+        "0.0.0.0"
+      ]
+    },
+    "torch": {
+      "root": "backend",
+      "runtime": "container",
+      "entrypoint": "workers/torch/Dockerfile",
+      "command": [
+        "uvicorn",
+        "workers.common.server:app",
+        "--port",
+        "80",
+        "--host",
+        "0.0.0.0"
+      ]
+    },
+    "tf": {
+      "root": "backend",
+      "runtime": "container",
+      "entrypoint": "workers/tf/Dockerfile",
+      "command": [
+        "uvicorn",
+        "workers.common.server:app",
+        "--port",
+        "80",
+        "--host",
+        "0.0.0.0"
+      ]
+    }
+  },
   "rewrites": [
     {
-      "source": "/((?!api/|_expo/|assets/).*)",
-      "destination": "/index.html"
+      "source": "/api/health",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
     }
-  ],
-  "installCommand": "npm ci --no-audit --no-fund"
+  ]
 }
