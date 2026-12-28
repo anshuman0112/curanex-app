@@ -86,4 +86,3 @@ def elbow():
 if __name__ == "__main__":
     elbow()
     malaria()
-

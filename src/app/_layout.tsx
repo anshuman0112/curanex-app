@@ -20,7 +20,7 @@ export default function RootLayout() {
         {previewOnly && (
           <View style={{ backgroundColor: colors.ink, paddingHorizontal: 12, paddingVertical: 8 }}>
             <Text style={{ color: '#fff', textAlign: 'center', fontSize: 13 }}>
-              Website preview · Demo data only. Screening and cloud sync are offline. Do not enter health information.
+              Demo mode. Screening and cloud sync are offline. Use sample data only.
             </Text>
           </View>
         )}

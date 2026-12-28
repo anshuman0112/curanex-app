@@ -1,14 +1,26 @@
 # Curanex release handoff
 
-**Resume at step 1 under Next steps.** Web QA and local export are complete. Public deployment is pending the owner's new Git version and a hosted API. No public deployment or push has been made during this QA pass.
+**Next action: connect an always-on API to the deployed web preview at https://curanex-app.vercel.app.** User requested deployment to the anshuman01 workspace. Never ask for the six-digit code in chat. Check project status before retrying. The GitHub branch is master in curanex-app.git. Storage changes 4b5f033, model changes 14c1d8a. Check git log and git status before continuing. Leave the user's .gitignore, launch settings and untracked Kaggle outputs alone.
 
-## Checkout and scope
+## Current deployment checklist
 
-Use the Downloads checkout containing commit `cd2b2e7` on `master`. It contains the 12 earlier local commits plus QA fixes. The Desktop curanex-pro folder has separate work. The clean GitHub clone lacks those local commits. Preserve the existing unstaged .gitignore and untracked launch and training files. This handoff is committed separately after the fixes.
+- [x] Verified team and repository in Chrome. Pushed static web configuration to GitHub. Vercel import set to repository root, Other, npm run export:web, output dist.
+- [x] Submitted Deploy. Vercel accepted email verification and queued the build from GitHub.
+- [x] Vercel production frontend deployed at https://curanex-app.vercel.app. Confirmed the sample profile, web assets and onboarding in Chrome. /doctor and /onboarding returned 200. /api/health returned 404 because the API has not been hosted. No live medical scoring or cloud sync on the public website.
+- [ ] Deploy the API, Redis and model workers on a persistent server. Supply the original accounts DB and matching RECORDS_KEY securely. Never start a fresh numeric account database against an existing patient bucket. Ensure the accounts volume is writable and encrypted key material survives restarts. Keep worker endpoints private.
+- [ ] Configure EXPO_PUBLIC_API_URL with the HTTPS API origin, set CORS, rebuild and test from another device with the development computer off. Test storage recovery and pending status. Use synthetic information only until independent clinical review.
+- [ ] Complete all-device, voice, load, data-retention, access control and screening validation before real health use. No clinical launch sign-off.
 
-The owner wants web first, always available with the PC off, and will provide the Git link/version before a deployment attempt. Use browser sign-in. Keep secrets out of chat, Git, the browser bundle and this file.
+## Current regression results
 
-## Completed
+- [x] Live synthetic private bucket round trip: upload, signed download, account folder separation and reloading a watch reading after clearing memory. Test files deleted. Mocked outage/restart tests check encrypted retries. Reads fail visibly rather than silently returning empty data. The earlier connection error did not recur, so its original network cause remains unknown.
+- [x] Full local backend run: 181 passed. TypeScript and the Expo static export passed.
+- [x] Kaggle malaria ONNX and packaged active ONNX have identical SHA-256. The elbow model uses a different MURA export. No weights retrained.
+- [x] Reproduce locally from backend with .venv/Scripts/python.exe tools/check_screening_views.py when the optional evaluation data are available. No user files or patient images in the commit.
+- Elbow X-ray: 158 MURA validation studies with at most four JPEG views, 66 abnormal and 92 normal. First image: TP 52, FN 14, TN 80, FP 12. Averaging study scores: TP 53, FN 13, TN 79, FP 13. Both 132/158 correct. A change in error mix, no overall gain. Old 40-image handoff figures are historical and did not reproduce exactly.
+- Malaria: the mirrored view is a consistency check. Disagreement returns inconclusive for lab review, never a synthetic probability. Count inconclusives and rejected inputs separately. The replay used 1,469 labeled cells with 131 missing image entries. Among 718 positive cells, 654 flagged, 40 were missed and 24 went to review. Among 751 negatives, 565 cleared, 132 were false alerts and 54 went to review. Do not treat the 78 review cases as correct predictions. An individual cell does not establish a patient's status. No new independent clinical validation.
+
+## Previous local checks
 
 - [x] Compared GitHub and Claude's checkout. Confirmed Gym Coach and the screening registry changes.
 - [x] Fixed fabricated offline predictions, failing uploads returning a sample ID, mobile onboarding overflow, a stroke idiom false alert, watch help routing, and blocking search warm-up. Screening explanations use a fixed template and avoid interpreting scores as personal odds.
@@ -31,26 +43,3 @@ Local fixtures and synthetic inputs only. Model scores are screening outputs. Th
 | Chat | Diabetes symptoms prompted a screening form. The provider responded to a synthetic request. First cold chat originally took 67.4 s. Search now skips embedding retrieval during warm-up. Recheck cold and warm times on the hosted server. |
 
 The image batches used 20 samples per label with random seed 112, resizing to at most 1100 pixels and JPEG quality 95. Worker times exclude upload, image identification, chat and network latency. Two chest films originally got inappropriate arm scores. The new guard reduces that risk but depends on the vision provider. Verify matching and mismatched X-rays end to end before release. Never count wrong-body inputs as valid model evaluations.
-
-## Next steps
-
-1. [ ] Get the new Git URL and branch or SHA from the owner. Run git status -sb, git log -3 --oneline and git branch -a --contains cd2b2e7. Confirm the version includes the QA commit and this file. Reconcile changes before publishing. Do not overwrite the owner's local changes.
-2. [ ] Locate or provision the always-on API and workers. Check Docker Compose settings, persistent records and upload storage, encryption configuration, private worker networking, allowed origins, and the model files. Restore and test cloud storage. Local logs showed cloud read and upload connection errors. Verify save, restart, reload, logout and cross-account isolation with synthetic data.
-3. [ ] Use Vercel at the repository root with framework Other, build command npm run export:web and output dist. Set EXPO_PUBLIC_API_URL to the public HTTPS FastAPI base URL without a trailing slash, or supply an actual same-origin /api proxy. No proxy is created by the SPA rewrite. Configure the API to accept the website origin. Redeploy after changing public build variables. Never put private API keys into EXPO_PUBLIC variables.
-4. [ ] Run the release checks below and create a Vercel preview once the owner supplies the Git version. Test deep links, asset responses, API health JSON, auth, a watch sync, a tabular check, image routing, chat, and a backend outage. Confirm that an unavailable server shows no prediction. Check the production domain with the development PC offline before marking deployment complete.
-5. [ ] Remaining QA includes all 50 live model integrations, voice, camera, device integrations, doctor approval and sharing, recovery after restart, concurrency, latency under load, and clinical review of missed cases. Review remaining repository lint warnings, including XML upload parsing. Keep real patient data out of previews.
-
-## Reproduce locally
-
-From the repo root with dependencies installed, in PowerShell:
-
-```powershell
-npm ci
-npm run typecheck
-npm run export:web
-Set-Location backend
-.venv/Scripts/python.exe -m pytest -q tests
-.venv/Scripts/python.exe tools/verify_e2e.py safety
-```
-
-Use the backend's configured Python environment on another machine. The local machine already had model artifacts and cached embeddings. Set up separate test storage and synthetic accounts before running integration checks. Never use production credentials for test records. Update these checkboxes and the tested commit after each release step.
