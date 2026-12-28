@@ -42,7 +42,7 @@ export type Block =
 export type ChatRequest = {
   session_id: string; message: string; context: unknown;
   history: { role: 'user' | 'assistant'; content: string }[];
-  form_values?: Record<string, string> | null; image_id?: string | null; model_id?: string | null; via?: 'text' | 'voice'; report_text?: string | null;
+  form_values?: Record<string, string> | null; additional_views?: string[]; image_id?: string | null; model_id?: string | null; via?: 'text' | 'voice'; report_text?: string | null;
 };
 export type ChatResponse = { blocks: Block[]; demo?: boolean };
 

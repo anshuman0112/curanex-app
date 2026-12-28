@@ -135,12 +135,29 @@ def _predict(entry: dict, req: ChatRequest, inputs: dict) -> dict | list[dict]:
         image = load_image(req.image_id or "")
         if image is None:
             return ask_for_inputs(entry, req)
+        # Only the arm model has a study-level operating point. Never trust a client-supplied array of pixels.
+        inputs.pop("additional_views", None)
+        if req.additional_views and entry.get("upload_kind") != "bone_xray":
+            return [_text("This model requires one image. Please submit a single image.")]
+        views = [image]
+        total_bytes = len(image)
+        for view_id in req.additional_views:
+            view = load_image(view_id)
+            if not view or view in views:
+                return [_text("Choose different views of the same study and upload them again."), T.upload_request_block(entry)]
+            total_bytes += len(view)
+            if total_bytes > 12 * 1024 * 1024:
+                return [_text("Please limit the complete study to 12 MB."), T.upload_request_block(entry)]
+            views.append(view)
         if entry.get("upload_kind") in {"bone_xray", "knee_xray"}:
-            seen = vision.identify(image, attempts=1, timeout=12)
-            if vision.route(seen["kind"], seen.get("body_part", "")) != entry["id"]:
-                return [_text("I could not confirm that this X-ray matches the selected body area. "
+            for view in views:
+                seen = vision.identify(view, attempts=1, timeout=12 / len(views))
+                if vision.route(seen["kind"], seen.get("body_part", "")) != entry["id"]:
+                    return [_text("I could not confirm that this X-ray matches the selected body area. "
                               "No screening was run. Please check the image and try again."), T.upload_request_block(entry)]
         inputs["image_b64"] = base64.b64encode(image).decode()
+        if len(views) > 1:
+            inputs["additional_views"] = [base64.b64encode(view).decode() for view in views[1:]]
     else:
         missing = T.missing_fields(entry, inputs)
         if missing:

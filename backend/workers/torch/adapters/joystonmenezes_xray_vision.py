@@ -39,11 +39,40 @@ class Adapter(ModelAdapter):
         self.session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
 
     def validate(self, inputs: dict) -> list[str]:
-        return [] if inputs.get("image_b64") else ["image_b64: missing"]
+        if not inputs.get("image_b64"):
+            return ["image_b64: missing"]
+        views = inputs.get("additional_views", [])
+        if not isinstance(views, list) or len(views) > 3 or any(not isinstance(x, str) for x in views):
+            return ["Use up to four views of the same X-ray study."]
+        return []
 
     def predict(self, inputs: dict) -> Prediction:
+        views = inputs.get("additional_views", [])
+        errors = self.validate(inputs)
+        if errors:
+            raise ValueError(errors[0])
+        images = [inputs["image_b64"], *views]
+        if len(set(images)) != len(images):
+            raise ValueError("please remove duplicate X-ray views")
+        # The registry threshold was evaluated on the arithmetic mean of raw study scores.
+        p = sum(self._score(encoded) for encoded in images) / len(images)
+        t = self.meta["threshold"]
+        label = "Possible abnormality" if p >= t else "No clear abnormality"
+        warnings = ["This check reads arm and hand X-rays only: shoulder, upper arm, elbow, forearm, wrist, hand and fingers."]
+        if len(images) == 1:
+            warnings.append("Single view only. Other views may show a missed finding. Ask for a review of the full study.")
+        else:
+            warnings.append(f"Combined {len(images)} views. Have the full study reviewed by a radiologist.")
+        return Prediction(
+            model_id=self.id,
+            label=label,
+            warnings=warnings,
+            probabilities={},  # threshold-adjusted scores are not calibrated probabilities
+        )
+
+    def _score(self, encoded: str) -> float:
         try:
-            img = Image.open(io.BytesIO(base64.b64decode(inputs["image_b64"])))
+            img = Image.open(io.BytesIO(base64.b64decode(encoded)))
             img.load()
         except (UnidentifiedImageError, OSError, ValueError) as e:
             raise ValueError("the image could not be read") from e
@@ -52,14 +81,4 @@ class Adapter(ModelAdapter):
         rgb = np.asarray(img.convert("RGB"), dtype=np.float32)
         if float(np.abs(rgb[..., 0] - rgb[..., 2]).mean()) > MAX_COLOUR:
             raise ValueError("this looks like a colour photo, not an X-ray. Please upload the X-ray image")
-        p = float(self.session.run(["densenet121/probability:0"], {"inputs:0": prep(img)})[0][0, 1])
-        t = self.meta["threshold"]
-        shown = p / (2 * t) if p < t else 1 - (1 - p) / (2 * (1 - t))  # scaled so 50% is the flagging point
-        label = "Possible abnormality" if p >= t else "No clear abnormality"
-        warnings = ["This check reads arm and hand X-rays only: shoulder, upper arm, elbow, forearm, wrist, hand and fingers."]
-        return Prediction(
-            model_id=self.id,
-            label=label,
-            warnings=warnings,
-            probabilities={"Possible abnormality": round(shown, 3), "No clear abnormality": round(1 - shown, 3)},
-        )
+        return float(self.session.run(["densenet121/probability:0"], {"inputs:0": prep(img)})[0][0, 1])

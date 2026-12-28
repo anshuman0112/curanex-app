@@ -75,27 +75,35 @@ const KIND_LABEL: Record<string, string> = { skin_photo: 'Skin photo', dental_ph
 /** Kinds where a hospital scan file (DICOM, or a .zip of one series) can be uploaded instead of a picture. */
 const SCAN_KINDS = new Set(['ct_scan', 'brain_mri', 'chest_xray', 'knee_xray', 'bone_xray', 'ultrasound']);
 
-export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Block, { type: 'upload_request' }>; onSubmit: (uri: string) => Promise<void>; done?: boolean }) {
+export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Block, { type: 'upload_request' }>; onSubmit: (uri: string, otherViews: string[]) => Promise<void>; done?: boolean }) {
   const [uri, setUri] = useState<string | null>(null);
+  const [otherViews, setOtherViews] = useState<string[]>([]);
   const [scanName, setScanName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const analyse = async (image: string) => {
     setBusy(true); setError('');
-    try { await onSubmit(image); } catch (e) { setError(e instanceof Error ? e.message : 'That image could not be used.'); setUri(null); setScanName(null); }
+    try { await onSubmit(image, otherViews); } catch (e) { setError(e instanceof Error ? e.message : 'That image could not be used.'); setUri(null); setScanName(null); setOtherViews([]); }
     setBusy(false);
   };
   const pick = async (camera: boolean) => {
-    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
+    const study = block.kind === 'bone_xray' && !camera;
+    const opts: ImagePicker.ImagePickerOptions = { allowsMultipleSelection: study, selectionLimit: study ? 4 : 1, mediaTypes: ['images'], quality: 0.8 };
     const res = camera && Platform.OS !== 'web' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
-    if (!res.canceled) { setUri(res.assets[0].uri); setScanName(null); }
+    if (!res.canceled) {
+      if (res.assets.length > 4) { setError('Select up to four views from one exam.'); return; }
+      setError('');
+      setUri(res.assets[0].uri);
+      setScanName(null);
+      setOtherViews(res.assets.slice(1).map(asset => asset.uri));
+    }
   };
   const pickScan = async () => {
     const res = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
     if (res.canceled) return;
     const f = res.assets[0];
     if (!/\.(dcm|dicom|zip)$/i.test(f.name) && !/dicom|zip/i.test(f.mimeType ?? '') && !/^[^.]+$/.test(f.name)) { setError('Choose a DICOM file (.dcm) or a .zip of one series.'); return; }
-    setError(''); setUri(f.uri); setScanName(f.name);
+    setError(''); setUri(f.uri); setScanName(f.name); setOtherViews([]);
   };
   return (
     <View style={s.tool}>
@@ -107,6 +115,12 @@ export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Bl
           Upload only the requested body area. The vision service checks the image type before screening. Remove visible personal details first.
         </Text>
       )}
+      {block.kind === 'bone_xray' && (
+        <Text style={[type.small, { color: colors.muted, marginTop: 5 }]}>
+          Select up to four different views from the same exam, body part and side. Do not combine studies.
+        </Text>
+      )}
+      {otherViews.length > 0 && uri && <Text style={type.small}>{1 + otherViews.length} views selected</Text>}
       {uri && scanName ? <Text style={[type.body, { color: colors.ink, marginTop: 12 }]}>🗂 {scanName}: only the image is kept; names and IDs in the file are removed.</Text>
         : uri ? <Image source={{ uri }} style={s.preview} /> : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
@@ -117,8 +131,8 @@ export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Bl
       )}
       {uri && !done && (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, alignItems: 'center' }}>
-          <PrimaryButton label={busy ? 'Analysing…' : 'Analyse image'} disabled={busy} onPress={() => analyse(uri)} />
-          <Pressable onPress={() => { setUri(null); setScanName(null); }}><Text style={[type.small, { color: colors.muted }]}>{scanName ? 'Choose another' : 'Retake'}</Text></Pressable>
+          <PrimaryButton label={busy ? 'Analysing…' : otherViews.length ? 'Analyse study' : 'Analyse image'} disabled={busy} onPress={() => analyse(uri)} />
+          <Pressable onPress={() => { setUri(null); setScanName(null); setOtherViews([]); }}><Text style={[type.small, { color: colors.muted }]}>{scanName ? 'Choose another' : 'Retake'}</Text></Pressable>
           {busy && <ActivityIndicator color={colors.accent} />}
         </View>
       )}
@@ -202,7 +216,7 @@ export function ModelResultCard({ block }: { block: Extract<Block, { type: 'mode
         </View>
       )}
       <View style={{ gap: 10, marginTop: 12 }}>
-        <Text style={[type.small, { color: colors.onDarkMuted }]}>Model scores, not your chance of having a condition</Text>
+        {probs.length > 0 && <Text style={[type.small, { color: colors.onDarkMuted }]}>Model scores, not your chance of having a condition</Text>}
         {probs.map(([k, v]) => (
           <View key={k} style={{ gap: 4 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

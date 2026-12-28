@@ -8,6 +8,7 @@ class Adapter(MultiHeadAdapter):
     id = "malaria_cell_check"
     name = "malaria_ft"
     titles = {"Parasitized": "Malaria parasite", "Uninfected": "No parasite"}
+    check_orientation = True
     clear = "Uninfected"
     found_label = "{} signs found in this cell"
     clear_label = "No parasite signs in this cell"

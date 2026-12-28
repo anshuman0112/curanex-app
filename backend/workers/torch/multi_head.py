@@ -19,6 +19,7 @@ class MultiHeadAdapter(ModelAdapter):
 
     name = ""
     titles: dict = {}
+    check_orientation = False
     clear = ""
     found_label = "Possible {}"
     clear_label = "No clear signs found"
@@ -69,7 +70,20 @@ class MultiHeadAdapter(ModelAdapter):
         if (self.grey is True and colour > 12) or (self.grey is False and colour < self.min_colour):
             raise ValueError(self.wrong_image)
         self.check(rgb)
-        p = self.session.run(None, {"image": self.prep(img)})[0][0]
+        prepared = self.prep(img)
+        p = self.session.run(None, {"image": prepared})[0][0]
+        if self.check_orientation:
+            mirrored = np.ascontiguousarray(prepared[:, :, :, ::-1])
+            second = self.session.run(None, {"image": mirrored})[0][0]
+            idx = self.meta["labels"].index(self.clear)
+            threshold = self.meta["thresholds"][idx]
+            if (p[idx] >= threshold) != (second[idx] >= threshold):
+                return Prediction(
+                    model_id=self.id,
+                    label="Inconclusive cell screening",
+                    probabilities={},
+                    warnings=["The same cell gave different flags after mirroring. Have the smear reviewed by a laboratory."],
+                )
         labels = self.meta["labels"]
         scores = {self.titles.get(k, k): round(float(v), 3) for k, v in zip(labels, p, strict=True)}
         clear_i = labels.index(self.clear) if self.clear else -1

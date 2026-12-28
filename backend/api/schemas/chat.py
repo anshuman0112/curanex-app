@@ -1,7 +1,7 @@
 """/chat request schema (ARCHITECTURE.md §6, WORKFLOW.md B4)."""
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Turn(BaseModel):
@@ -17,5 +17,6 @@ class ChatRequest(BaseModel):
     history: list[Turn] = []
     form_values: dict[str, Any] | None = None
     image_id: str | None = None
+    additional_views: list[str] = Field(default_factory=list, max_length=3)
     model_id: str | None = None
     report_text: str | None = None

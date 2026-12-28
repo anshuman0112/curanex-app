@@ -125,7 +125,13 @@ export default function DoctorScreen() {
                   case 'form_request': return <FormRequestCard key={key} block={b} done={answered[key]}
                     onSubmit={v => { markAnswered(key); send('', { form_values: v, model_id: b.model_id, label: Object.entries(v).filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`).join(' · ') }); }} />;
                   case 'upload_request': return <UploadRequestCard key={key} block={b} done={answered[key]}
-                    onSubmit={async uri => { const id = await uploadImage(uri); markAnswered(key); await send('', { image_id: id, model_id: b.model_id, label: '📎 Image uploaded' }); }} />;
+                    onSubmit={async (uri, otherViews) => {
+                      if (otherViews.length > 3) throw new Error('Select up to four views of one exam.');
+                      const [id, ...views] = await Promise.all([uri, ...otherViews].map(uploadImage));
+                      markAnswered(key);
+                      await send('', { image_id: id, additional_views: views, model_id: b.model_id,
+                        label: views.length ? 'X-ray study uploaded' : 'Image uploaded' });
+                    }} />;
                 }
               })}
             </View>

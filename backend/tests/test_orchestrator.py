@@ -232,3 +232,22 @@ def test_chat_unsupported_scan_and_watch_help(api):
         assert "Smartwatch" in chat(api, message="How do I sync my watch?")[0]["text"]
         assert "Smartwatch" in chat(api, message="I have no chest pain, just a question about my watch")[0]["text"]
         search.assert_not_called()
+
+def test_study_checks_every_view_before_prediction(api):
+    image_id = api.post("/upload", files={"file": ("a.png", _img(), "image/png")}).json()["image_id"]
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("L", (260, 260), 120).save(buf, format="PNG")
+    other = api.post("/upload", files={"file": ("b.png", buf.getvalue(), "image/png")}).json()["image_id"]
+    with patch("api.orchestrator.loop.vision.identify", return_value={"kind": "hand or arm x-ray"}), \
+         patch("api.orchestrator.loop.workers.predict", return_value=XRAY_PRED) as predict:
+        blocks = chat(api, message="", model_id=XRAY, image_id=image_id, additional_views=[other])
+    assert blocks[0]["type"] == "model_result"
+    assert len(predict.call_args.args[2]["additional_views"]) == 1
+    with patch("api.orchestrator.loop.workers.predict") as predict:
+        blocks = chat(api, message="", model_id=XRAY, image_id=image_id, additional_views=[image_id])
+    predict.assert_not_called()
+    assert blocks[-1]["type"] == "upload_request"
