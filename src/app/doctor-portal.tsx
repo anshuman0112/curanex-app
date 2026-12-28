@@ -156,7 +156,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
       <Eyebrow>Doctor workspace</Eyebrow>
       <Text style={[type.h1, { color: colors.ink, marginTop: 6 }]}>Doctor Desk</Text>
       <Text style={[type.small, { color: colors.muted, marginTop: 6 }]}>
-        Answers come only from the Curanex library (StatPearls, MedlinePlus, official drug labels) and every statement is checked against its source. You decide.
+        Review the cited medical references and official drug labels. Related MedlinePlus reading is fetched online when available.
       </Text>
 
       <GhostButton label="Lock Doctor Desk" onPress={() => { setKey(''); setPinOk(false); }} />
@@ -212,6 +212,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
               <Sources items={t.sources} />
             </View>
           ))}
+          {!!tests.reading?.length && <Sources items={tests.reading} />}
           {tests.dropped > 0 && <Text style={[type.small, { color: colors.muted }]}>{tests.dropped} statement(s) were removed because the library did not support them.</Text>}
         </Card>
       )}

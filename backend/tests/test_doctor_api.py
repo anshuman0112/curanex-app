@@ -36,10 +36,12 @@ def test_tests_keep_only_supported_cited_items(client, key):
         {"test": "CT brain", "text": "A CT scan of the brain is always needed.", "cite": ["p1"]},
         {"test": "Made-up test", "text": "Serum unicorn levels.", "cite": ["p9"]},
     ]}
-    with patch("api.knowledge.answer.search", return_value=PASSAGES), patch("api.knowledge.answer.ask_json", return_value=reply):
+    with patch("api.knowledge.answer.search", return_value=PASSAGES), patch("api.knowledge.answer.ask_json", return_value=reply), \
+            patch("api.knowledge.answer._online_reference", return_value=[]) as lookup:
         r = client.post("/doctor/tests", json=CASE, headers=key)
     body = r.json()
     assert r.status_code == 200
+    lookup.assert_called_once_with(PASSAGES[0]["title"])
     assert [t["test"] for t in body["tests"]] == ["Chest X-ray", "Pulse oximetry"]
     assert body["dropped"] == 2
     assert body["tests"][0]["sources"][0]["title"] == "Community-Acquired Pneumonia"
@@ -114,3 +116,11 @@ def test_pin_check_and_wrong_pin_lockout(client, monkeypatch):
         assert client.get("/doctor/check", headers={"X-Doctor-Key": "1234"}).status_code == 403
     assert client.get("/doctor/check", headers={"X-Doctor-Key": "9137"}).status_code == 429  # locked even for the right PIN
     doctor._fails.clear()
+
+
+def test_reference_failure_is_retryable(client, key):
+    from api.knowledge.library import LibraryUnavailable
+    with patch("api.knowledge.search.hosted_index", side_effect=LibraryUnavailable("Library offline")), \
+            patch.dict("os.environ", {"HOSTED_DOCTOR_LIBRARY": "1"}):
+        r = client.post("/doctor/tests", json=CASE, headers=key)
+    assert r.status_code == 503 and r.json()["detail"] == "Library offline"

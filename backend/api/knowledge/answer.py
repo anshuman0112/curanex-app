@@ -10,6 +10,7 @@ Red flags use the app's fixed rules (no AI). Nothing here is shown to patients.
 """
 
 import re
+from functools import lru_cache
 
 from api.knowledge.drugs import medicine_card
 from api.knowledge.guard import clean, deidentify, no_dose, safe_case
@@ -77,15 +78,32 @@ def _emergency(case: dict) -> str | None:
     return red_flag(f"{case.get('symptoms', '')} {case.get('history', '')}")
 
 
+@lru_cache(maxsize=128)
+def _online_reference(title: str) -> list[dict]:
+    """Only send a published reference title, never the patient case, for live search."""
+    from api.orchestrator.care import _source
+
+    found = _source(title)
+    if not found:
+        return []
+    return [{"id": "online-medline", "source": "MedlinePlus", "section": "Related reading",
+             "licence": "Link only", "title": found["title"], "url": found["url"]}]
+
+
 def suggest_tests(case: dict) -> dict:
     case = safe_case(case)
     passages = _passages(search(f"{case.get('symptoms', '')} evaluation diagnosis tests", k=10, sources=("StatPearls",)))
     out = {"stage": "tests", "emergency": _emergency(case), "missing_info": missing_info(case, "tests"), "tests": [], "dropped": 0}
     if not passages:
         return out | {"note": "No matching passages in the library."}
+    # Supplement citations with live reading links, never use an unverified snippet as evidence.
+    out["reading"] = _online_reference(next(iter(passages.values()))["title"])
     reply = ask_json(f"You help a doctor choose investigations. {RULES} JSON: "
                      '{"tests": [{"test": "name", "text": "why, from the passage", "cite": ["id"]}]}',
                      f"<case>{case_text(case)}</case>\n\nPassages:\n{_numbered(passages)}") or {}
+    if not reply:
+        return out | {"note": "The AI service could not answer. Please retry. The library references below are available for review.",
+                      "reading": _cite(passages, list(passages)[:3]) + out["reading"]}
     kept, dropped = keep_supported(reply.get("tests") or [], passages)
     out["tests"] = [{"test": t.get("test", ""), "why": t["text"], "sources": _cite(passages, t["cite"])} for t in kept]
     out["dropped"] = dropped

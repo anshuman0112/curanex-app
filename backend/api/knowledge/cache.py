@@ -5,6 +5,7 @@ calling the AI again. Prompts also keep a fixed system prefix first, so a provid
 
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -29,6 +30,8 @@ def key_for(model: str, system: str, user: str) -> str:
 
 
 def get(key: str) -> dict | None:
+    if os.getenv("HOSTED_DOCTOR_LIBRARY") == "1":
+        return None
     with _lock:
         con = _con()
         row = con.execute("SELECT reply, created FROM llm_cache WHERE key = ?", (key,)).fetchone()
@@ -41,6 +44,8 @@ def get(key: str) -> dict | None:
 
 
 def put(key: str, reply: dict) -> None:
+    if os.getenv("HOSTED_DOCTOR_LIBRARY") == "1":
+        return
     with _lock:
         con = _con()
         con.execute("INSERT OR REPLACE INTO llm_cache VALUES (?, ?, ?)", (key, json.dumps(reply, ensure_ascii=False), time.time()))

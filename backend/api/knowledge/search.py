@@ -4,6 +4,7 @@ Built by backend/knowledge/ingest.py into backend/data/knowledge/. Works with ke
 """
 
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -12,6 +13,7 @@ from functools import lru_cache
 import numpy as np
 
 from knowledge.common import DATA
+from api.knowledge.library import hosted_index
 
 DB = DATA / "library.db"
 EMB = DATA / "embeddings.npy"
@@ -36,6 +38,11 @@ def _embedder():
 
 
 def _connect() -> sqlite3.Connection:
+    if os.getenv("HOSTED_DOCTOR_LIBRARY") == "1":
+        path = hosted_index()
+        con = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, check_same_thread=False)
+        con.row_factory = sqlite3.Row
+        return con
     if not DB.exists():
         raise FileNotFoundError("The Curanex library is not built yet: run `python -m knowledge.ingest` in backend/.")
     con = sqlite3.connect(DB, check_same_thread=False)
@@ -82,6 +89,7 @@ def search(query: str, k: int = 8, sources: tuple[str, ...] | None = None, pool:
             sims[ids[i]] = float(scores[i])
     best = sorted(ranks, key=ranks.get, reverse=True)[:k]
     if not best:
+        con.close()
         return []
     with _lock:
         rows = {r["id"]: _row(r) for r in con.execute(f"SELECT * FROM chunks WHERE id IN ({','.join('?' * len(best))})", best)}

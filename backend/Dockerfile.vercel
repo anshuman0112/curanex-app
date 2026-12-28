@@ -13,6 +13,6 @@ COPY registry registry
 COPY tests tests
 RUN useradd --create-home curanex && mkdir -p /data/uploads /data/accounts && chown curanex /data/uploads /data/accounts
 USER curanex
-ENV UPLOADS_DIR=/data/uploads
+ENV UPLOADS_DIR=/data/uploads HOSTED_DOCTOR_LIBRARY=1
 EXPOSE 80
 CMD ["sh", "-c", "exec uvicorn vercel_api:app --host 0.0.0.0 --port ${PORT:-80}"]

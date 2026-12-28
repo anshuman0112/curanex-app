@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from api import cloud
+from api.knowledge.library import LibraryUnavailable
 from api.core.config import get_settings
 from api.core.logging import access_log, setup_logging
 from api.orchestrator.retriever import start_warm_up
@@ -31,6 +32,10 @@ def create_app() -> FastAPI:
     app.middleware("http")(access_log)
     for r in (health, chat, uploads, models, voice, alerts, doctor, auth, admin, records, mydata, nutrition, wearables, gym):
         app.include_router(r.router)
+
+    @app.exception_handler(LibraryUnavailable)
+    async def library_unavailable(_request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.exception_handler(cloud.StorageUnavailable)
     async def storage_unavailable(_request, exc):

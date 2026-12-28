@@ -7,7 +7,7 @@ export type Patient = {
   allergies?: string[]; current_medicines?: string[];
 };
 export type Case = { patient: Patient; symptoms: string; history?: string; report?: Record<string, string> };
-export type TestsReply = { emergency: string | null; missing_info: string[]; tests: { test: string; why: string; sources: Source[] }[]; dropped: number; note?: string };
+export type TestsReply = { reading?: Source[]; emergency: string | null; missing_info: string[]; tests: { test: string; why: string; sources: Source[] }[]; dropped: number; note?: string };
 export type DiffReply = {
   emergency: string | null; missing_info: string[]; dropped: number; note?: string;
   supported: { disease: string; support: number; evidence: { text: string; sources: Source[] }[] }[]; also_consider: string[];
@@ -29,7 +29,8 @@ async function call<T>(path: string, auth: DoctorAuth, body: unknown): Promise<T
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 240000); // library answers take up to a few minutes on the free AI tier
   try {
     const r = await fetch(`${API_URL}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}), ...(auth.key ? { 'X-Doctor-Key': auth.key } : {}) }, body: JSON.stringify(body), signal: ctl.signal });
-    if (r.status === 403) throw new Error('Doctor access only. Log in with an approved doctor account.');
+    if (r.status === 403) throw new Error('Doctor access expired. Please enter the doctor PIN again.');
+    if (r.status === 503) throw new Error('The reference library is temporarily unavailable. Please try again shortly.');
     if (r.status === 429) throw new Error('Too many requests. Please wait a few minutes.');
     if (!r.ok) throw new Error(`The server could not answer (HTTP ${r.status}).`);
     return (await r.json()) as T;
