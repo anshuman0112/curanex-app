@@ -12,6 +12,9 @@
 - [x] Fixed the missing knowledge package and pushed commit 0d8d796. All five model files are in the private curanex-vercel-models bucket. Verified authenticated reads. The worker verifies size and SHA-256 before using each downloaded file.
 - [x] Ran the local regression suite on the Vercel worktree. 181 passed, one skipped. The mounted /api/health endpoint returned HTTP 200 locally.
 - [ ] The published preview at https://curanex-28402fzt1-anshuman01.vercel.app failed live health with HTTP 500 because the container listened on 8000 and Vercel expected 80. Verify the subsequent branch build after the Docker CMD fix. The buffered smoke test is in %TEMP%\curanex-vercel-tools\live_smoke.py. It uses synthetic accounts and public benchmark images. Check health, auth, watch sync, account isolation and both image models. Inspect runtime logs on any 5xx.
+- [x] Vercel commit ddcea56 is Ready at https://curanex-37mbuvn87-anshuman01.vercel.app. Verified hosted /api/health HTTP 200, synthetic signup and session read-back, watch sync with account separation, and two distinct real diabetes model responses (Lower risk and Higher risk).
+- [x] Verified a known parasitized benchmark cell through the hosted upload and malaria screening routes. The result flagged parasite signs.
+- [ ] Image account-isolation follow-up returned HTTP 503. The elbow X-ray and watch read-back after idle are pending. The owner paused testing and requested the current Vercel link and GitHub push.
 - [ ] Verify production readiness and configure production-only credentials and storage before moving the public domain. Browser preview authentication is enabled. The CLI created an automation bypass for testing, which can be removed after the tests. No hosted full release has been verified.
 
 ## Vercel + Supabase migration
