@@ -2,6 +2,20 @@
 
 **Next action: connect an always-on API to the deployed web preview at https://curanex-app.vercel.app.** User requested deployment to the anshuman01 workspace. Never ask for the six-digit code in chat. Check project status before retrying. The GitHub branch is master in curanex-app.git. Storage changes 4b5f033, model changes 14c1d8a. Check git log and git status before continuing. Leave the user's .gitignore, launch settings and untracked Kaggle outputs alone.
 
+## Always-on backend deployment
+
+- [x] Prepared and validated the production Compose config. Only Caddy publishes ports 80 and 443. API, Redis and workers remain private. Accounts, uploads and certificates use persistent volumes. The development Compose file keeps its existing ports.
+- [x] Verified the hashes and loaded the four adapters using the five local-only ONNX files below. Transfer these files securely into the matching server paths before building workers.
+  - backend/workers/torch/models/andreygermanov_yolov8_caries_detector/model.onnx
+  - backend/workers/torch/models/khaled_ghanem_ocular_disease_classification/cataract.onnx
+  - backend/workers/torch/models/khaled_ghanem_ocular_disease_classification/glaucoma.onnx
+  - backend/workers/torch/models/pamixsun_glaucoma/model.onnx
+  - backend/workers/tf/models/ghifar_khder_knee_osteoarthritis_classification/model.onnx
+- [ ] Owner finishes Oracle Free Tier signup in Chrome. Check free VM capacity, then provision a zero-cost instance. Verify resource and architecture compatibility on the VM.
+- [ ] Point a DNS name at the VM, set API_DOMAIN in backend/.env, and provision the private keys. Preserve the existing accounts DB and matching records key when using an existing patient bucket. Use an isolated bucket for synthetic records on a fresh database.
+- [ ] From backend/, run docker compose -f docker-compose.yml -f compose.production.yml up -d --build using Docker Compose 2.24.4 or newer. Confirm HTTPS health and test the model workers.
+- [ ] Set EXPO_PUBLIC_API_URL in Vercel to the verified HTTPS URL and redeploy the web app. Test login, screening, sync, and recovery after a server restart using synthetic data. The current website serves the frontend and returns 404 for /api/health.
+
 ## Current deployment checklist
 
 - [x] Verified team and repository in Chrome. Pushed static web configuration to GitHub. Vercel import set to repository root, Other, npm run export:web, output dist.

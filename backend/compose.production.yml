@@ -1,0 +1,50 @@
+# Apply with: docker compose -f docker-compose.yml -f compose.production.yml up -d --build
+services:
+  api:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      RECORDS_KEY: ${RECORDS_KEY:?Set the stable server-side records key in the backend .env}
+      CORS_ORIGINS: '["https://curanex-app.vercel.app"]'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+
+  worker-tabular:
+    ports: !reset []
+    restart: unless-stopped
+
+  worker-torch:
+    ports: !reset []
+    restart: unless-stopped
+
+  worker-tf:
+    ports: !reset []
+    restart: unless-stopped
+
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set the public API DNS name in the backend .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:
