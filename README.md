@@ -1,5 +1,7 @@
 # Curanex: mobile + web app
 
+**Live website:** [curanex-app.vercel.app](https://curanex-app.vercel.app)
+
 One React Native (Expo) codebase that runs on **Android, iOS and the web**, with a **Python (FastAPI)** backend.
 The design follows the Curanex website (`docs/website-index.html`): cream, dark brown and copper colours, with Playfair Display + Onest fonts.
 
