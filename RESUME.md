@@ -8,7 +8,8 @@
 - [x] Created a restricted Supabase database login and verified the transaction pooler with SSL certificate and hostname verification. Configured branch-scoped Vercel variables and a separate private staging bucket. No existing health data was copied.
 - [x] Added account-owned session uploads backed by private storage and the Postgres retry queue. Five focused cloud and screening tests passed locally.
 - [ ] Check the new Vercel build and test signed-in chat, tabular screening, image screening, watch sync, account separation and retrieval after a cold start. Do not promote the branch until the active model artifacts and hosted checks are complete.
-- [ ] The Git build cannot see the five ONNX assets listed below. Verify delivery of those artifacts, worker capacity, upload/request sizes, and watch-state consistency across API instances. No full hosted release has been verified.
+- [x] Vercel built and deployed all four containers in the initial preview. The first HTTP health check failed with a missing knowledge package. Included the package in the next image and committed private model artifact retrieval with checksum validation.
+- [ ] Confirm runtime health on the fixed preview, verify all private artifacts and test worker capacity, payload sizes and watch-state consistency. No full hosted release has been verified.
 
 ## Vercel + Supabase migration
 

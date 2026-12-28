@@ -8,6 +8,7 @@ RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requir
 COPY main.py vercel_api.py pyproject.toml ./
 COPY supabase/prod-ca-2021.crt supabase/prod-ca-2021.crt
 COPY api api
+COPY knowledge knowledge
 COPY registry registry
 COPY tests tests
 RUN useradd --create-home curanex && mkdir -p /data/uploads /data/accounts && chown curanex /data/uploads /data/accounts

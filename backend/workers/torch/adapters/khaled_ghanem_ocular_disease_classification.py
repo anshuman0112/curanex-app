@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from workers.common.assets import model_asset
 from workers.common.adapter import ModelAdapter, Prediction
 
 MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "khaled_ghanem_ocular_disease_classification"
@@ -49,7 +50,7 @@ class Adapter(ModelAdapter):
         self.sessions = {}
         passed = [n for n in TITLES if "threshold" in self.meta.get(n, {}) and "rejected" not in self.meta[n]]
         for name in passed:
-            path = MODEL_DIR / f"{name}.onnx"
+            path = model_asset(MODEL_DIR / f"{name}.onnx")
             if hashlib.sha256(path.read_bytes()).hexdigest() != self.meta[name]["onnx_sha256"]:
                 raise RuntimeError(f"{name}.onnx SHA-256 mismatch")
             self.sessions[name] = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])

@@ -1,0 +1,11 @@
+FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 WORKER_NAME=worker-tf WORKER_TYPE=tf
+WORKDIR /app
+RUN pip install 'fastapi>=0.115' 'uvicorn>=0.30' 'onnxruntime>=1.18' 'pillow>=10.3' 'numpy>=1.26,<2.1'
+COPY workers/__init__.py workers/__init__.py
+COPY workers/common workers/common
+COPY workers/tf workers/tf
+RUN useradd --create-home curanex
+USER curanex
+EXPOSE 80
+CMD ["uvicorn", "workers.common.server:app", "--host", "0.0.0.0", "--port", "80"]

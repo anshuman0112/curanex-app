@@ -1,0 +1,27 @@
+{
+  "torch/models/andreygermanov_yolov8_caries_detector/model.onnx": {
+    "sha256": "af59ae2019c9ecd5466125aeaaa587cef49261a07cce940d82389166b760f365",
+    "size": 103597050,
+    "parts": 5
+  },
+  "torch/models/khaled_ghanem_ocular_disease_classification/cataract.onnx": {
+    "sha256": "913af6e4d700d44201e61698c0a5931212b6af0b0c582c80ea10c3541622aa29",
+    "size": 94387900,
+    "parts": 4
+  },
+  "torch/models/khaled_ghanem_ocular_disease_classification/glaucoma.onnx": {
+    "sha256": "23f0b2a976782273e797a7fb35797ebd4425bd96e8c35a01fd13ff0bd83532dd",
+    "size": 80216367,
+    "parts": 4
+  },
+  "torch/models/pamixsun_glaucoma/model.onnx": {
+    "sha256": "44ef2a9ed8154412ab2605318cf766cdd0f316c900b08723348f15a27d261201",
+    "size": 112252427,
+    "parts": 5
+  },
+  "tf/models/ghifar_khder_knee_osteoarthritis_classification/model.onnx": {
+    "sha256": "f25c72d22831f8485af13ecfb3671f0515d6b7601a97b63d1e06446203fabe68",
+    "size": 45172025,
+    "parts": 2
+  }
+}

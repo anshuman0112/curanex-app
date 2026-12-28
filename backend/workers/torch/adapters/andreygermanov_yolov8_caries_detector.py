@@ -12,6 +12,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
+from workers.common.assets import model_asset
 from workers.common.adapter import ModelAdapter, Prediction
 
 MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "andreygermanov_yolov8_caries_detector"
@@ -44,7 +45,7 @@ class Adapter(ModelAdapter):
 
     def load(self) -> None:
         self.meta = json.loads((MODEL_DIR / "model_meta.json").read_text())
-        path = MODEL_DIR / "model.onnx"
+        path = model_asset(MODEL_DIR / "model.onnx")
         if hashlib.sha256(path.read_bytes()).hexdigest() != self.meta["onnx_sha256"]:
             raise RuntimeError("model.onnx SHA-256 mismatch")
         self.session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
