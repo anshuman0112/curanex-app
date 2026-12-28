@@ -15,6 +15,7 @@ from functools import lru_cache
 from api.knowledge.drugs import medicine_card
 from api.knowledge.guard import clean, deidentify, no_dose, safe_case
 from api.knowledge.llm import ask_json
+from api.knowledge.home_care import HOME_CARE, guide
 from api.knowledge.search import search, chapters, label_names, clinical_titles
 from api.knowledge.references import chapter, matching_chapters, positive_findings, sentences, topics, evaluation_lines, requested_topic
 from api.knowledge.verify import _words, keep_supported, normalise
@@ -417,6 +418,34 @@ def ask(case: dict, question: str, history: list[dict] | None = None, working_di
     out["emergency"] = out["emergency"] or red_flag(question)
     if out["emergency"]:
         return out | {"note": "Prioritize emergency assessment."}
+    if HOME_CARE.search(question):
+        explicit = requested_topic(question)
+        condition = explicit or working_diagnosis
+        result = guide(case, _findings(case), question, condition, ask_json)
+        if result is not None:
+            return out | result
+        if not condition:
+            return out | {"note": "Which condition should the home care address? Enter a working diagnosis or ask for home remedies for a named condition."}
+        title = chapter(deidentify(clean(condition, 200)))
+        hits = chapters([title], "Deterrence and Patient Education")
+        if not hits:
+            return out | {"note": "No matching self-care reference. Check the condition name or select its exact library title."}
+        passages = _passages(hits[:3])
+        reply = ask_json("Find non-drug self-care for this clinician's question. " + RULES +
+                         ' Only quote complete relevant self-care sentences verbatim, including limitations. No drugs, supplements, doses or symptom descriptions. JSON: {"answer":[{"text":"sentence","cite":["id"]}]}',
+                         f"<case>{case_text(case)}</case>\n<question>{question}</question>\n{_numbered(passages)}") or {}
+        options = {pid: set(sentences(hit)) for pid, hit in passages.items()}
+        candidates = reply.get("answer") if isinstance(reply.get("answer"), list) else []
+        for item in candidates[:3]:
+            if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not isinstance(item.get("cite"), list):
+                continue
+            ids = [pid for pid in item["cite"] if isinstance(pid, str) and item["text"] in options.get(pid, set())]
+            if ids:
+                out["answer"].append({"text": item["text"], "sources": _cite(passages, ids)})
+        if not out["answer"]:
+            out["reading"] = _cite(passages, [hits[0]["id"]])
+            out["note"] = "I could not verify specific home-care steps. Review the patient education chapter with a clinician."
+        return out
     medicine = re.search(r"\b(?:medicines?|medications?|meds?|drugs?|antibiotics?|tablets?|syrup|treatment)\b", question, re.I)
     tests = re.search(r"\b(?:tests?|investigations?|workup)\b", question, re.I)
     topic = requested_topic(question) if medicine or tests else None

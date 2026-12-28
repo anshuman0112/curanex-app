@@ -272,3 +272,46 @@ def test_explicit_chat_topic_beats_old_diagnosis_and_never_guesses(client, key):
         client.post("/doctor/ask", json=req, headers=key)
         lookup.assert_called_with(["Dengue Fever"], "Evaluation")
         generate.assert_not_called()
+
+
+def test_home_remedies_followup_during_outage(client, key):
+    req = {"case": {"patient": {"age": 32, "allergies": []}, "symptoms": "Cough for three days, runny nose"},
+           "working_diagnosis": "Acute Bronchitis", "question": "what all home remedies it should take",
+           "history": [{"role": "doctor", "text": "suggest some medicine"}]}
+    with patch("api.knowledge.answer.ask_json", return_value=None) as model, patch("api.knowledge.answer.search") as search:
+        def ask():
+            return client.post("/doctor/ask", json=req, headers=key).json()
+        result = ask()
+        assert "humidifier" in result["answer"][0]["text"]
+        assert "honey" in result["answer"][0]["text"]
+        assert result["answer"][0]["sources"][0]["source"] == "CDC"
+        assert "breathing" in result["note"]
+        assert not result.get("review_requested")
+        req["case"]["patient"]["allergies"] = ["honey"]
+        assert "honey" not in ask()["answer"][0]["text"]
+        req["question"] = "home remedies for influenza?"
+        assert ask()["answer"][0]["sources"][0]["title"] == "Influenza"
+        req["case"]["symptoms"] = "Cough and difficulty breathing"
+        assert not ask()["answer"]
+        req["case"]["symptoms"] = "cannot breathe"
+        assert ask()["emergency"]
+        assert model.call_count == 3  # warning signs bypass the model
+        search.assert_not_called()
+
+
+def test_home_care_does_not_reuse_wrong_diagnosis(client, key):
+    req = {"case": {"patient": {"age": 32}, "symptoms": "cough for three days"},
+           "question": "home treatment for Unknown XYZ?", "working_diagnosis": "Acute Bronchitis"}
+    with patch("api.knowledge.answer.chapters", return_value=[]) as lookup:
+        result = client.post("/doctor/ask", json=req, headers=key).json()
+        lookup.assert_called_once_with(["Unknown XYZ"], "Deterrence and Patient Education")
+        assert not result["answer"] and "self-care" in result["note"]
+
+def test_home_care_model_selects_only_supplied_items(client, key):
+    req = {"case": {"patient": {"age": 32, "allergies": []}, "symptoms": "cough"},
+           "working_diagnosis": "Acute Bronchitis", "question": "What can help my cough at home?"}
+    with patch("api.knowledge.answer.ask_json", return_value={"items": [3], "text": "invented remedy"}):
+        result = client.post("/doctor/ask", json=req, headers=key).json()
+        text = result["answer"][0]["text"]
+        assert "honey" in text and "invented" not in text and "humidifier" not in text
+        assert "breathing" in result["note"]
