@@ -35,3 +35,21 @@ def test_upload_is_saved_to_the_users_folder(client):
 
 def test_my_data_needs_login(client):
     assert client.get("/me/data").status_code == 401
+
+
+def test_private_image_missing_and_storage_failure(monkeypatch):
+    import httpx
+    import pytest
+    from api import cloud
+
+    monkeypatch.setenv("SUPABASE_URL", "https://storage.invalid")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "test-only")
+    with patch("api.cloud._queue") as queue, patch("api.cloud.httpx.get") as get:
+        queue.return_value.execute.return_value.fetchone.return_value = None
+        request = httpx.Request("GET", "https://storage.invalid")
+        get.return_value = httpx.Response(400, json={"statusCode": "404", "error": "not_found"}, request=request)
+        assert cloud.read_session_image(2, "a" * 32) is None
+        assert "/2/" in get.call_args.args[0]
+        get.return_value = httpx.Response(400, json={"error": "invalid_request"}, request=request)
+        with pytest.raises(cloud.StorageUnavailable):
+            cloud.read_session_image(2, "a" * 32)

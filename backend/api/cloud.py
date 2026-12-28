@@ -200,6 +200,14 @@ def read_session_image(user_id: int, image_id: str) -> bytes | None:
                              headers=_headers(), timeout=TIMEOUT)
         if response.status_code == 404:
             return None
+        if response.status_code == 400:
+            # Supabase also returns HTTP 400 for an absent object in a private bucket.
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if isinstance(error, dict) and str(error.get("statusCode")) == "404" and error.get("error") == "not_found":
+                return None
         response.raise_for_status()
     except httpx.HTTPError as exc:
         raise StorageUnavailable("Screening upload storage is unavailable") from exc
