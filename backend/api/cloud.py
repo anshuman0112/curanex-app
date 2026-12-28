@@ -42,6 +42,17 @@ def _conf() -> tuple[str, str]:
     return _env("SUPABASE_URL").rstrip("/"), _env("SUPABASE_SECRET_KEY")
 
 
+def _bucket() -> str:
+    return _env("SUPABASE_STORAGE_BUCKET") or BUCKET
+
+
+def _queue_project() -> str:
+    url, _ = _conf()
+    bucket = _bucket()
+    # Preserve existing queued records for the default bucket.
+    return url if bucket == BUCKET else f"{url}/{bucket}"
+
+
 def enabled() -> bool:
     url, key = _conf()
     return bool(url and key)
@@ -79,7 +90,7 @@ def _enqueue(path: str, data: bytes, mime: str) -> None:
     encrypted = store.records_cipher().encrypt(data)
     with closing(_queue()) as db, db:
         db.execute("INSERT INTO cloud_pending(project, object_path, content_type, payload) VALUES (?, ?, ?, ?)",
-                   (_conf()[0], path, mime, encrypted))
+                   (_queue_project(), path, mime, encrypted))
     _wake.set()
 
 
@@ -88,7 +99,7 @@ def pending(user_id: int) -> int:
         return 0
     with closing(_queue()) as db:
         return db.execute("SELECT count(*) AS pending FROM cloud_pending WHERE project=? AND object_path LIKE ?",
-                          (_conf()[0], f"{int(user_id)}/%")).fetchone()["pending"]
+                          (_queue_project(), f"{int(user_id)}/%")).fetchone()["pending"]
 
 
 def flush() -> None:
@@ -96,7 +107,7 @@ def flush() -> None:
     if not enabled():
         return
     with _drain_lock, closing(_queue()) as db:
-        project = _conf()[0]
+        project = _queue_project()
         query = """SELECT seq, object_path, content_type, payload, attempts FROM cloud_pending
                    WHERE project=? AND due<=? AND NOT EXISTS (
                        SELECT 1 FROM cloud_pending older
@@ -157,7 +168,7 @@ def save(table: str, row: dict) -> None:
 
 def _upload(path: str, data: bytes, mime: str) -> None:
     url, _ = _conf()
-    response = httpx.post(f"{url}/storage/v1/object/{BUCKET}/{path}", content=data,
+    response = httpx.post(f"{url}/storage/v1/object/{_bucket()}/{path}", content=data,
                           headers=_headers({"Content-Type": mime, "x-upsert": "true"}), timeout=httpx.Timeout(60, connect=8))
     response.raise_for_status()
 
@@ -173,12 +184,34 @@ def save_file(user_id: int, name: str, data: bytes, mime: str = "application/oct
     return path
 
 
+def read_session_image(user_id: int, image_id: str) -> bytes | None:
+    """Read a validated image scoped to the account that uploaded it."""
+    if not enabled():
+        raise StorageUnavailable("Screening upload storage is unavailable")
+    path = f"{int(user_id)}/{image_id}.jpg"
+    with closing(_queue()) as db:
+        queued = db.execute("SELECT payload FROM cloud_pending WHERE project=? AND object_path=? ORDER BY seq DESC LIMIT 1",
+                            (_queue_project(), path)).fetchone()
+    if queued:
+        return store.records_cipher().decrypt(bytes(queued["payload"]))
+    url, _ = _conf()
+    try:
+        response = httpx.get(f"{url}/storage/v1/object/authenticated/{_bucket()}/{path}",
+                             headers=_headers(), timeout=TIMEOUT)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise StorageUnavailable("Screening upload storage is unavailable") from exc
+    return response.content
+
+
 def ensure_bucket() -> None:
     if not enabled():
         return
     url, _ = _conf()
     try:
-        r = httpx.post(f"{url}/storage/v1/bucket", json={"id": BUCKET, "name": BUCKET, "public": False},
+        r = httpx.post(f"{url}/storage/v1/bucket", json={"id": _bucket(), "name": _bucket(), "public": False},
                        headers=_headers(), timeout=TIMEOUT)
         if r.status_code not in (200, 201, 400, 409):
             log.warning("cloud_bucket_error", status=r.status_code)
@@ -192,7 +225,7 @@ def latest_pending(table: str, user_id: int) -> dict | None:
         return None
     with closing(_queue()) as db:
         job = db.execute("""SELECT payload FROM cloud_pending WHERE project=? AND object_path LIKE ?
-                            ORDER BY seq DESC LIMIT 1""", (_conf()[0], f"{int(user_id)}/{table}/%")).fetchone()
+                            ORDER BY seq DESC LIMIT 1""", (_queue_project(), f"{int(user_id)}/{table}/%")).fetchone()
     if not job:
         return None
     return json.loads(store.records_cipher().decrypt(bytes(job["payload"])))
@@ -206,7 +239,7 @@ def rows(table: str, user_id: int, limit: int = 100, user_column: str = "user_id
     prefix = f"{int(user_id)}/{table}/"
     try:
         with httpx.Client(headers=_headers(), timeout=TIMEOUT, transport=httpx.HTTPTransport(retries=2)) as client:
-            result = client.post(f"{url}/storage/v1/object/list/{BUCKET}", json={
+            result = client.post(f"{url}/storage/v1/object/list/{_bucket()}", json={
                 "prefix": prefix, "limit": limit, "sortBy": {"column": "name", "order": "desc"},
             })
             result.raise_for_status()
@@ -215,7 +248,7 @@ def rows(table: str, user_id: int, limit: int = 100, user_column: str = "user_id
             def read(name: str) -> dict:
                 if "/" in name or "\\" in name:
                     raise StorageUnavailable("Unexpected object name")
-                obj = client.get(f"{url}/storage/v1/object/{BUCKET}/{prefix}{name}")
+                obj = client.get(f"{url}/storage/v1/object/{_bucket()}/{prefix}{name}")
                 obj.raise_for_status()
                 row = obj.json()
                 if int(row[user_column]) != int(user_id):
@@ -241,7 +274,7 @@ def signed_url(path: str, seconds: int = 3600) -> str | None:
         raise StorageUnavailable("Invalid file location")
     url, _ = _conf()
     try:
-        r = httpx.post(f"{url}/storage/v1/object/sign/{BUCKET}/{path}", json={"expiresIn": seconds}, headers=_headers(), timeout=TIMEOUT)
+        r = httpx.post(f"{url}/storage/v1/object/sign/{_bucket()}/{path}", json={"expiresIn": seconds}, headers=_headers(), timeout=TIMEOUT)
         r.raise_for_status()
         return f"{url}/storage/v1{r.json()['signedURL']}"
     except Exception as exc:

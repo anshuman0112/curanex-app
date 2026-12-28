@@ -12,7 +12,8 @@ const CONFIGURED = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === 'android'
 // so talk to the same computer that served the page.
 const pageHost = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.hostname : '';
 // A static Vercel export cannot run the API and model services itself.
-export const previewOnly = pageHost.endsWith('.vercel.app') && !process.env.EXPO_PUBLIC_API_URL?.startsWith('https://');
+const vercelApiEnabled = process.env.EXPO_PUBLIC_CURANEX_VERCEL_API === '1';
+export const previewOnly = pageHost.endsWith('.vercel.app') && !vercelApiEnabled && !process.env.EXPO_PUBLIC_API_URL?.startsWith('https://');
 
 // Opened through a public https link (Cloudflare tunnel to tools/serve_dist.py): the API is on the same address under /api,
 // so the phone (and a Home Screen icon, which has its own storage) needs nothing remembered.

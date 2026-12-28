@@ -5,7 +5,8 @@ WORKDIR /app
 COPY requirements/api.txt requirements/dev.txt requirements/
 # CPU-only torch (pulled in by sentence-transformers) keeps the image small
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements/api.txt -r requirements/dev.txt
-COPY main.py pyproject.toml ./
+COPY main.py vercel_api.py pyproject.toml ./
+COPY supabase/prod-ca-2021.crt supabase/prod-ca-2021.crt
 COPY api api
 COPY registry registry
 COPY tests tests

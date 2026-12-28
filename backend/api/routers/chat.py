@@ -30,6 +30,6 @@ def _remember(user: dict | None, req: ChatRequest, blocks: list[dict]) -> None:
 @router.post("/v1/chat")
 def chat(req: ChatRequest, user: dict | None = Depends(optional_user)):
     reason = red_flag(req.message or "")
-    blocks = [{"type": "escalate", "reason": reason}] if reason else orchestrate(req)
+    blocks = [{"type": "escalate", "reason": reason}] if reason else orchestrate(req, user["id"] if user else None)
     _remember(user, req, blocks)
     return {"blocks": blocks}

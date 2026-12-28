@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     stt_model: str = "whisper-large-v3-turbo"
 
     # Storage / infra
+    cloud_session_uploads: bool = False
     uploads_dir: Path = BACKEND_DIR / "uploads"
     upload_max_bytes: int = 10 * 1024 * 1024
     registry_path: Path = BACKEND_DIR / "registry" / "model_registry.json"

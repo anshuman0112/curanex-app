@@ -3,6 +3,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from api import cloud, vision
 from api.auth.deps import optional_user
+from api.core.config import get_settings
 from api.reports import ReportRejected, find_values, read_report
 from api.scans import ScanRejected, is_scan, scan_to_image
 from api.uploads_store import UploadRejected, save_image
@@ -22,7 +23,7 @@ async def upload(file: UploadFile = File(...), user: dict | None = Depends(optio
             if len(data) > SCAN_MAX_BYTES:
                 raise UploadRejected("The scan is larger than 60 MB. Upload one series.")
             data, info = await run_in_threadpool(scan_to_image, data)
-        image_id = save_image(data)
+        image_id = await run_in_threadpool(save_image, data, user["id"] if user else None)
     except (UploadRejected, ScanRejected) as e:
         raise HTTPException(status_code=415, detail=str(e)) from e
     await run_in_threadpool(_keep_image, user, image_id, data, {})
@@ -31,7 +32,8 @@ async def upload(file: UploadFile = File(...), user: dict | None = Depends(optio
 
 def _keep_image(user: dict | None, image_id: str, data: bytes, seen: dict, model_id: str | None = None) -> None:
     if user:
-        path = cloud.save_file(user["id"], f"{image_id}.jpg", data, "image/jpeg")
+        path = (f'{user["id"]}/{image_id}.jpg' if get_settings().cloud_session_uploads
+                else cloud.save_file(user["id"], f"{image_id}.jpg", data, "image/jpeg"))
         cloud.save("uploads", {"user_id": user["id"], "user_email": user["email"], "image_id": image_id, "file_path": path, "kind": seen.get("kind"),
                                "body_part": seen.get("body_part"), "model_id": model_id, "findings": seen.get("findings")})
 
@@ -79,7 +81,7 @@ async def identify_upload(file: UploadFile = File(...), user: dict | None = Depe
             out = await _as_report(data) | {"kind": seen["kind"]}
             await run_in_threadpool(_keep_report, user, data, out)
             return out
-        image_id = save_image(data)
+        image_id = await run_in_threadpool(save_image, data, user["id"] if user else None)
     except (UploadRejected, ScanRejected) as e:
         raise HTTPException(status_code=415, detail=str(e)) from e
     model_id = vision.route(seen["kind"], seen["body_part"])

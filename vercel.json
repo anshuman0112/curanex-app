@@ -18,7 +18,7 @@
       "entrypoint": "Dockerfile",
       "command": [
         "uvicorn",
-        "main:app",
+        "vercel_api:app",
         "--port",
         "80",
         "--host",
@@ -87,7 +87,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/health",
+      "source": "/api/(.*)",
       "destination": {
         "service": "api"
       }

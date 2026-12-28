@@ -2,6 +2,14 @@
 
 **Next action: resume the Vercel + Supabase migration below.** User requested deployment to the anshuman01 workspace. Never ask for the six-digit code in chat. Check project status before retrying. The GitHub branch is master in curanex-app.git. Storage changes 4b5f033, model changes 14c1d8a. Check git log and git status before continuing. Leave the user's .gitignore, launch settings and untracked Kaggle outputs alone.
 
+## Vercel-only delivery branch
+
+- [x] Pushed vercel-release with Vercel Services for Expo, FastAPI and three private model workers. The preview is protected by Vercel Authentication. Production remains on master at https://curanex-app.vercel.app.
+- [x] Created a restricted Supabase database login and verified the transaction pooler with SSL certificate and hostname verification. Configured branch-scoped Vercel variables and a separate private staging bucket. No existing health data was copied.
+- [x] Added account-owned session uploads backed by private storage and the Postgres retry queue. Five focused cloud and screening tests passed locally.
+- [ ] Check the new Vercel build and test signed-in chat, tabular screening, image screening, watch sync, account separation and retrieval after a cold start. Do not promote the branch until the active model artifacts and hosted checks are complete.
+- [ ] The Git build cannot see the five ONNX assets listed below. Verify delivery of those artifacts, worker capacity, upload/request sizes, and watch-state consistency across API instances. No full hosted release has been verified.
+
 ## Vercel + Supabase migration
 
 The owner selected the full-app migration with no new paid service or card. Oracle signup stopped at card verification. Keep the live frontend in demo mode until a real end-to-end staging test passes.
