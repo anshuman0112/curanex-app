@@ -39,11 +39,11 @@ def deidentify(text: str) -> str:
 def safe_case(case: dict) -> dict:
     """The case as the AI may see it: cleaned, de-identified, size-limited."""
     out = dict(case)
-    for k in ("symptoms", "history"):
+    for k in ("symptoms", "history", "report_notes"):
         if out.get(k):
             out[k] = deidentify(clean(out[k]))
     if out.get("report"):
-        out["report"] = {clean(k, 60): deidentify(clean(v, 200)) for k, v in list(out["report"].items())[:40]}
+        out["report"] = {deidentify(clean(k, 60)): deidentify(clean(str(v), 200)) for k, v in list(out["report"].items())[:40]}
     if out.get("model_results"):
         out["model_results"] = [deidentify(clean(m, 300)) for m in out["model_results"][:10]]
     return out

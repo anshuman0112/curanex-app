@@ -131,6 +131,9 @@ def test_short_fever_with_history_asks_for_exam_instead_of_broad_panel(client, k
     with patch("api.knowledge.answer.search") as search, patch("api.knowledge.answer.ask_json") as generate:
         result = client.post("/doctor/tests", json=case, headers=key).json()
     assert result["tests"] == [] and "temperature" in result["note"]
+    options = result["conditional_tests"]
+    assert [t["test"] for t in options] == ["Influenza testing", "Chest X-ray"]
+    assert all(t["sources"][0]["url"].startswith("https://www.cdc.gov/") for t in options)
     search.assert_not_called()
     generate.assert_not_called()
 
@@ -159,3 +162,46 @@ def test_no_unsourced_clinical_chat(client, key):
     assert data["answer"] == data["general"] == []
     assert data["note"]
     generate.assert_not_called()
+
+def test_chat_medicine_review_uses_diagnosis_and_patient_fields(client, key):
+    case = {"symptoms": "severe cough", "patient": {"age": 35, "sex": "male", "weight_kg": 67,
+            "allergies": [], "current_medicines": ["dolo"]}}
+    request = {"case": case, "question": "suggest some medicine"}
+    with patch("api.knowledge.answer.search") as search:
+        first = client.post("/doctor/ask", json=request, headers=key).json()
+        assert first["review_requested"] and "working diagnosis" in first["note"]
+        request["working_diagnosis"] = "Acute bronchitis"
+        review = client.post("/doctor/ask", json=request, headers=key).json()["review"]
+        assert review["missing_info"] == ["kidney_disease", "liver_disease"]
+        search.assert_not_called()
+    case["patient"].update(kidney_disease=False, liver_disease=False)
+    text = "Examplemedicine is used for acute bronchitis."
+    passage = PASSAGES[0] | {"title": "Acute bronchitis", "text": text}
+    reply = {"medicines": [{"name": "Examplemedicine", "text": text, "cite": ["p1"]},
+                           {"name": "Invented", "text": text, "cite": ["p1"]}]}
+    with patch("api.knowledge.answer.search", return_value=[passage]), \
+            patch("api.knowledge.answer.ask_json", return_value=reply) as ai, \
+            patch("api.knowledge.answer.medicine_card", return_value={"medicine": "Examplemedicine", "found": False}):
+        review = client.post("/doctor/ask", json=request, headers=key).json()["review"]
+        assert "current_medicines: dolo" in ai.call_args.args[1]
+        assert [m["label"]["medicine"] for m in review["medicines"]] == ["Examplemedicine"]
+        case["patient"]["allergies"] = ["Examplemedicine"]
+        review = client.post("/doctor/ask", json=request, headers=key).json()["review"]
+        assert not review["medicines"] and review["cautions"]
+
+
+def test_report_notes_and_values_reach_differential_and_emergency_checks(client, key):
+    case = {**CASE, "report_notes": "cough is high", "report": {"WBC": 0, "Temperature": "102 F"}}
+    with patch("api.knowledge.answer.ask_json", return_value={"candidates": []}) as ai:
+        client.post("/doctor/differential", json=case, headers=key)
+        prompt = ai.call_args.args[1]
+        assert "cough is high" in prompt and "WBC 0" in prompt and "102 F" in prompt
+    case["report_notes"] = "cannot breathe"
+    data = client.post("/doctor/ask", json={"case": case, "question": "suggest medicine"}, headers=key).json()
+    assert data["emergency"] and not data.get("review")
+
+
+def test_no_adult_guidance_for_child_or_negated_cough(client, key):
+    for age, history in [(6, "cough"), (32, "no cough")]:
+        case = {"patient": {"age": age, "sex": "male"}, "symptoms": "fever for three days", "history": history}
+        assert not client.post("/doctor/tests", json=case, headers=key).json().get("conditional_tests")

@@ -109,6 +109,7 @@ class Case(BaseModel):
     patient: Patient = Patient()
     symptoms: str = Field(min_length=3, max_length=2000)
     history: str | None = Field(default=None, max_length=2000)
+    report_notes: str | None = Field(default=None, max_length=2000)
     report: dict[str, float | str] | None = None
     model_results: list[str] | None = None
 
@@ -125,6 +126,7 @@ class Turn(BaseModel):
 
 class AskRequest(BaseModel):
     case: Case
+    working_diagnosis: str | None = Field(default=None, min_length=2, max_length=200)
     question: str = Field(min_length=2, max_length=1000)
     history: list[Turn] = Field(default=[], max_length=20)
 
@@ -173,4 +175,4 @@ def medicine(name: str, patient: Patient, who: dict = Depends(doctor_access)) ->
 @router.post("/ask")
 def ask(req: AskRequest, who: dict = Depends(doctor_access)) -> dict:
     _audit(who, "doctor:ask:chat")
-    return answer.ask(_case(req.case), req.question, [t.model_dump() for t in req.history])
+    return answer.ask(_case(req.case), req.question, [t.model_dump() for t in req.history], req.working_diagnosis)

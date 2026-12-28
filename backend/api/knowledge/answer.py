@@ -38,6 +38,14 @@ def case_text(case: dict) -> str:
     bits.append(f"symptoms: {case.get('symptoms', '')}")
     if case.get("history"):
         bits.append(f"history: {case['history']}")
+    if case.get("report_notes"):
+        bits.append("Clinical notes (unstructured, not measured results): " + case["report_notes"])
+    for field in ("allergies", "current_medicines"):
+        if field in p:
+            bits.append(field + ": " + (", ".join(deidentify(clean(item, 100)) for item in p[field][:30]) or "none reported"))
+    for field in ("kidney_disease", "liver_disease", "weight_kg", "pregnant"):
+        if field in p:
+            bits.append(f"{field}: {p[field]}")
     if case.get("report"):
         bits.append("report: " + ", ".join(f"{k} {v}" for k, v in case["report"].items()))
     if case.get("model_results"):
@@ -75,7 +83,7 @@ def _cite(passages: dict[str, dict], ids: list[str]) -> list[dict]:
 
 
 def _emergency(case: dict) -> str | None:
-    return red_flag(f"{case.get('symptoms', '')} {case.get('history', '')}")
+    return red_flag(_findings(case))
 
 
 @lru_cache(maxsize=128)
@@ -100,7 +108,7 @@ _EXAM = re.compile(r"\b(?:dyspnea|shortness of breath|difficulty breathing|breat
 
 def _findings(case: dict) -> str:
     report = " ".join(f"{k} {v}" for k, v in (case.get("report") or {}).items())
-    return " ".join(filter(None, [case.get("symptoms"), case.get("history"), report]))
+    return " ".join(filter(None, [case.get("symptoms"), case.get("history"), case.get("report_notes"), report]))
 
 
 def _query(text: str) -> str:
@@ -143,14 +151,25 @@ def suggest_tests(case: dict) -> dict:
     case = safe_case(case)
     findings = _findings(case)
     out = {"stage": "tests", "emergency": _emergency(case), "missing_info": missing_info(case, "tests"), "tests": [], "dropped": 0}
-    fever = re.search(r"\b(?:fever|fevr|febrile|pyrexia)\b", findings, re.I)
+    fever_pattern = re.compile(r"\b(?:fever|fevr|febrile|pyrexia)\b", re.I)
+    fever = fever_pattern.search(findings)
     patient = case.get("patient") or {}
     if (fever and _SHORT_FEVER.search(findings) and not out["emergency"] and not case.get("report")
             and not _EXAM.search(findings) and not patient.get("pregnant") and not _FUO.search(findings)
             and (_RESP.search(findings) or len(_words(findings)) <= 4)):
-        return out | {"note": "There is too little detail to choose specific tests for this short fever. "
-                      "Confirm the temperature and unit, breathing rate, oxygen saturation, lung exam, ability to keep fluids down "
-                      "and relevant exposures. Add the findings to History and retry. Arrange prompt clinical assessment."}
+        out["note"] = ("Confirm temperature and unit, breathing rate, oxygen saturation, lung findings and hydration. "
+                       "Arrange prompt clinical assessment. Record findings in History or Report results and retry.")
+        positive = re.sub(r"\b(?:no|denies|without|negative for)\s+[^.,;\n]+", " ", findings, flags=re.I)
+        if (patient.get("age") or 0) >= 18 and _RESP.search(positive) and fever_pattern.search(positive):
+            out["conditional_tests"] = [
+                {"test": "Influenza testing", "why": "Consider if influenza is circulating locally and the result would change treatment or infection control.",
+                 "sources": [{"id": "cdc-flu", "title": "Influenza testing", "section": "Clinical decisions", "source": "CDC",
+                              "url": "https://www.cdc.gov/flu/hcp/testing-methods/consider-influenza-testing.html", "licence": "Link only"}]},
+                {"test": "Chest X-ray", "why": "Review if abnormal vital signs or focal lung findings raise concern for pneumonia. Imaging is usually unnecessary for uncomplicated bronchitis.",
+                 "sources": [{"id": "cdc-outpatient", "title": "Adult outpatient care", "section": "Acute bronchitis", "source": "CDC",
+                              "url": "https://www.cdc.gov/antibiotic-use/hcp/clinical-care/adult-outpatient.html", "licence": "Link only"}]},
+            ]
+        return out
     if out["missing_info"] and not out["emergency"]:
         return out | {"note": "Add the missing patient details before choosing investigations."}
     hits = search(_query(findings), k=24, sources=("StatPearls",))
@@ -228,10 +247,17 @@ def treatment(case: dict, disease: str) -> dict:
            "plan": [], "medicines": [], "cautions": [], "referral": [], "dropped": 0}
     if out["missing_info"]:
         return out | {"note": "Please give the missing patient details first; medicine advice depends on them."}
-    passages = _passages(search(f"{disease} treatment management first-line therapy", k=8, sources=("StatPearls",)))
+    if out["emergency"]:
+        return out | {"note": "Prioritize emergency assessment before reviewing medicines."}
+    disease = deidentify(clean(disease, 200))
+    disease = {"ckd": "chronic kidney disease", "cap": "community acquired pneumonia"}.get(disease.lower(), disease)
+    hits = search(f"{disease} treatment management first-line therapy", k=20, sources=("StatPearls",))
+    terms = _words(disease.split("(")[0]) - {"acute", "chronic", "disease", "infection", "syndrome"}
+    passages = _passages([h for h in hits if terms & _words(h["title"] + " " + h["text"])
+                          or re.search(r"\b" + re.escape(disease) + r"\b", h["title"] + " " + h["text"], re.I)][:8])
     if not passages:
         return out | {"note": "No treatment passages for this diagnosis in the library."}
-    reply = ask_json(f"You help a doctor plan treatment for {disease}. {RULES} Do not write any dose. JSON: "
+    reply = ask_json(f"You help a doctor review treatment references. {RULES} Only include medicines explicitly indicated for the working diagnosis. Consider allergies, current medicines, pregnancy and organ disease. Do not infer active ingredients from brand names. Do not write any dose. JSON: "
                      '{"plan": [{"text": "step", "cite": ["id"]}], "medicines": [{"name": "generic medicine name", "text": "when it is used, from the passage", "cite": ["id"]}], '
                      '"referral": [{"text": "when surgery or a specialist is needed, from the passage", "cite": ["id"]}]}',
                      f"<case>{case_text(case)}</case>\n\nPassages:\n{_numbered(passages)}") or {}
@@ -249,24 +275,47 @@ def treatment(case: dict, disease: str) -> dict:
         name = str(m.get("name") or "").strip()
         cited = " ".join(normalise(passages[i]["text"]).lower() for i in m["cite"] if i in passages)
         key = normalise(name).lower()
-        # the medicine must be named in the statement or in the passage it cites (the AI may not add a medicine of its own)
-        if name and AVOID.search(m["text"]) and (key in normalise(m["text"]).lower() or key in cited):
-            # "X is contraindicated / avoid X" is a caution, never a medicine card with a dose (metformin at eGFR 27, 5-case run)
-            out["cautions"].append({"text": f"{name}: {m['text']}", "sources": _cite(passages, m["cite"])})
-        elif name and (key in normalise(m["text"]).lower() or key in cited):
-            out["medicines"].append({"why": f"{name}: {m['text']}", "sources": _cite(passages, m["cite"]), "label": medicine_card(name, patient)})
+        # The cited source itself must name the medicine.
+        if not key or not re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", cited) or not no_dose([{"text": name}])[0]:
+            out["dropped"] += 1
+            continue
+        entry = {"text": f"{name}: {m['text']}", "sources": _cite(passages, m["cite"])}
+        if AVOID.search(m["text"]):
+            out["cautions"].append(entry)
+            continue
+        label = medicine_card(name, patient)
+        if label.get("warnings") or any(a.strip().lower() == key for a in patient.get("allergies", [])):
+            out["cautions"].append({**entry, "text": f"{name}: possible allergy conflict. Review the allergy history and label."})
+        elif not any(card["label"]["medicine"].lower() == key for card in out["medicines"]):
+            out["medicines"].append({"why": entry["text"], "sources": entry["sources"], "label": label})
         else:
             out["dropped"] += 1
     return out
 
 
-def ask(case: dict, question: str, history: list[dict] | None = None) -> dict:
+def ask(case: dict, question: str, history: list[dict] | None = None, working_diagnosis: str | None = None) -> dict:
     """Doctor chat about one patient. Require cited evidence for every answer line."""
     case = safe_case(case)
     question = deidentify(clean(question, 1000))
     earlier = "\n".join(f"{'Doctor' if h.get('role') == 'doctor' else 'Assistant'}: {deidentify(clean(str(h.get('text', '')), 600))}"
                          for h in (history or [])[-6:])
     out = {"stage": "ask", "emergency": _emergency(case), "answer": [], "general": [], "dropped": 0}
+    out["emergency"] = out["emergency"] or red_flag(question)
+    if out["emergency"]:
+        return out | {"note": "Prioritize emergency assessment."}
+    if (re.search(r"\b(?:suggest|recommend|reccomend|prescribe|give|which|what|advise|start|choose)\b", question, re.I)
+            and re.search(r"\b(?:medicines?|medications?|meds?|drugs?|antibiotics?|tablets?|syrup|treatment)\b", question, re.I)):
+        out["review_requested"] = True
+        if not working_diagnosis or len(working_diagnosis.strip()) < 2:
+            return out | {"note": "Enter your working diagnosis below or choose a condition from the report review. Confirm allergies and the active ingredients of current medicines before comparing options."}
+        review = treatment(case, working_diagnosis.strip())
+        return out | {"review": review, "note": "See the treatment review below for " + review["disease"] + "."}
+    if re.search(r"\b(?:suggest|recommend|which|what|order)\b.*\b(?:tests?|investigations?)\b", question, re.I):
+        result = suggest_tests(case)
+        out["answer"] = [{"text": t["test"] + " - " + t["why"], "sources": t["sources"]}
+                         for t in result["tests"] + result.get("conditional_tests", [])]
+        out["note"] = result.get("note")
+        return out
     age = (case.get("patient") or {}).get("age")
     findings = _findings(case)
     query = _query(f"{question} {findings}")
