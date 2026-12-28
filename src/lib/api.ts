@@ -43,7 +43,7 @@ export type Block =
 export type ChatRequest = {
   session_id: string; message: string; context: unknown;
   history: { role: 'user' | 'assistant'; content: string }[];
-  form_values?: Record<string, string> | null; additional_views?: string[]; image_id?: string | null; model_id?: string | null; via?: 'text' | 'voice'; report_text?: string | null;
+  form_values?: Record<string, string> | null; allow_vision_fallback?: boolean; additional_views?: string[]; image_id?: string | null; model_id?: string | null; via?: 'text' | 'voice'; report_text?: string | null;
 };
 export type ChatResponse = { blocks: Block[]; demo?: boolean };
 
@@ -63,7 +63,13 @@ async function post<T>(path: string, body: unknown, timeoutMs = 60000): Promise<
 }
 
 export async function health(): Promise<boolean> {
-  try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 2500); const r = await fetch(`${API_URL}/health`, { signal: ctl.signal }); return r.ok && (await r.json()).ok === true; } catch { return false; }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 45000);
+  try {
+    const r = await fetch(API_URL + '/health', { signal: ctl.signal });
+    return r.ok && (await r.json()).ok === true;
+  } catch { return false; }
+  finally { clearTimeout(timer); }
 }
 
 /** Live registry for the Model Library. Null when the backend can't be reached (the screen then uses the saved list). */
@@ -102,12 +108,21 @@ export async function uploadImage(uri: string): Promise<string> {
   let rejected = '';
   try {
     const form = new FormData();
-    if (Platform.OS === 'web') { const blob = await (await fetch(uri)).blob(); form.append('file', blob, 'upload.jpg'); }
+    if (Platform.OS === 'web') {
+      const blob = await (await fetch(uri)).blob();
+      if (blob.size > 4 * 1024 * 1024 && pageHost.endsWith('.vercel.app')) {
+        throw new Error('Please select a file under 4 MB.');
+      }
+      form.append('file', blob, 'upload.jpg');
+    }
     else form.append('file', { uri, name: 'upload.jpg', type: 'image/jpeg' } as unknown as Blob);
     const r = await fetch(`${API_URL}/upload`, { method: 'POST', body: form, headers: await auth() });
-    if (r.status === 415) rejected = ((await r.json()) as { detail: string }).detail;
+    if (r.status === 401) rejected = 'Your session expired. Sign in again and retry.';
+    else if (r.status === 413) rejected = 'Please choose a smaller image under 4 MB.';
+    else if (r.status === 503) rejected = 'Image storage is temporarily unavailable. Please retry in a minute.';
+    else if (r.status === 415) rejected = ((await r.json()) as { detail: string }).detail;
     else if (r.ok) return ((await r.json()) as { image_id: string }).image_id;
-  } catch { rejected = 'Could not upload the image. Check your connection and retry.'; }
+  } catch (e) { rejected = e instanceof Error && e.message.includes('4 MB') ? e.message : 'Could not upload the image. Check your connection and retry.'; }
   throw new Error(rejected || 'Upload failed. Please try again.');
 }
 
@@ -228,8 +243,8 @@ export async function analyseFood(uri: string): Promise<FoodResult> {
   return (await r.json()) as FoodResult;
 }
 
-export async function getMealPlan(profile: unknown): Promise<MealPlan> {
-  return post<MealPlan>('/v1/meal-plan', { profile }, 120000);
+export async function getMealPlan(profile: unknown, previousMeals: string[] = []): Promise<MealPlan> {
+  return post<MealPlan>('/v1/meal-plan', { profile, previous_meals: previousMeals }, 120000);
 }
 
 export async function getTargets(profile: unknown): Promise<Targets | null> {

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { AuthCard } from '../components/AuthCard';
 import { ArrowL } from '../components/icons';
 import { Card, Chip, Disclaimer, Eyebrow, Field, GhostButton, PrimaryButton, Screen } from '../components/ui';
 import { api, RecordCase, useSession } from '../lib/accounts';
@@ -74,11 +73,12 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
   const reportValues = () => Object.fromEntries(report.split('\n').map(l => l.split(':')).filter(p => p.length >= 2 && p[0].trim()).map(p => [p[0].trim(), p.slice(1).join(':').trim()]));
   const approved = session.user?.role === 'doctor' && session.user.status === 'approved';
   const auth = (): DoctorAuth => (approved ? { token: session.token } : { key });
-  const canUse = approved || (__DEV__ && pinOk);
+  const canUse = pinOk;
   async function enterPin() {
     setChecking(true); setPinMsg('');
     try {
       const valid = await checkPin(key.trim());
+      if (valid) setKey(key.trim());
       setPinOk(valid);
       if (!valid) setPinMsg('Wrong PIN.');
     } catch (e) {
@@ -110,7 +110,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
   async function sendQuestion() {
     const q = question.trim();
     if (q.length < 2 || asking) return;
-    if (!canUse) { setError('Log in with an approved doctor account first.'); return; }
+    if (!canUse) { setError('Enter the doctor PIN first.'); return; }
     if (symptoms.trim().length < 3) { setError("Write the patient's symptoms first (or open a shared case), then ask."); return; }
     const history: ChatTurn[] = chat.flatMap(t => [{ role: 'doctor' as const, text: t.q }, ...(t.a ? [{ role: 'ai' as const, text: [...t.a.answer.map(x => x.text), ...t.a.general].join(' ') }] : [])]);
     setChat(c => [...c, { q }]); setQuestion(''); setAsking(true);
@@ -121,7 +121,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
   const theCase = (): Case => ({ patient: patient(), symptoms, ...(history ? { history } : {}), ...(report.trim() ? { report: reportValues() } : {}) });
 
   async function run<T>(step: string, f: () => Promise<T>, set: (v: T) => void) {
-    if (!canUse) { setError('Log in with an approved doctor account first.'); return; }
+    if (!canUse) { setError('Enter the doctor PIN first.'); return; }
     if (symptoms.trim().length < 3) { setError('Describe the symptoms first.'); return; }
     setBusy(step); setError('');
     try { set(await f()); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(''); }
@@ -136,27 +136,12 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
       </Pressable>
       <Eyebrow>Doctor workspace</Eyebrow>
       <Text style={[type.h1, { color: colors.ink, marginTop: 6 }]}>Doctor Desk</Text>
-      {!session.ready ? <ActivityIndicator color={colors.accent} /> : session.user ? (
-        <Card style={{ marginTop: 16, gap: 12 }}>
-          <Text style={type.body}>{session.user.name}</Text>
-          <Banner tone="warn" text={session.user.role !== 'doctor'
-            ? 'Sign in with a doctor account to open this workspace.'
-            : session.user.status === 'pending'
-              ? 'Your doctor account is waiting for administrator approval.'
-              : 'Your doctor account is inactive. Contact the Curanex team.'} />
-          <GhostButton label="Log out" onPress={session.logout} />
-        </Card>
-      ) : (
-        <AuthCard role="doctor" title="Doctor sign in" onDone={session.save} />
-      )}
-      {__DEV__ && !session.user && (
         <Card style={{ marginTop: 16, gap: 12 }}>
           <Text style={[type.h3, { color: colors.ink }]}>Enter the doctor PIN</Text>
           <Field label="PIN" value={key} onChangeText={setKey} secureTextEntry keyboardType="number-pad" autoCapitalize="none" onSubmitEditing={enterPin} />
           {!!pinMsg && <Text style={[type.small, { color: colors.sos }]}>{pinMsg}</Text>}
-          <PrimaryButton label={checking ? 'Checking…' : 'Open doctor portal'} disabled={checking || key.length < 4} onPress={enterPin} />
+          <PrimaryButton label={checking ? 'Checking…' : 'Open doctor portal'} disabled={checking || key.trim().length < 4} onPress={enterPin} />
         </Card>
-      )}
       <Disclaimer>For doctors only. Patients use the AI Doctor in the Curanex app.</Disclaimer>
     </Screen>
   );
@@ -174,12 +159,8 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
         Answers come only from the Curanex library (StatPearls, MedlinePlus, official drug labels) and every statement is checked against its source. You decide.
       </Text>
 
-      {!session.ready ? <ActivityIndicator color={colors.accent} style={{ marginTop: 16 }} /> : !session.user ? (
-        <>
-          <Card style={{ marginTop: 16 }}><Text style={[type.small, { color: colors.muted }]}>Sign in with an approved doctor account to view shared cases and send plans.</Text></Card>
-          <AuthCard role="doctor" title="Doctor log in (optional)" onDone={session.save} />
-        </>
-      ) : (
+      <GhostButton label="Lock Doctor Desk" onPress={() => { setKey(''); setPinOk(false); }} />
+      {session.user && (
         <Card style={{ marginTop: 16, gap: 8 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={[type.small, { color: colors.muted }]}>{session.user.name} · {session.user.role === 'doctor' ? session.user.status : 'not a doctor account'}</Text>

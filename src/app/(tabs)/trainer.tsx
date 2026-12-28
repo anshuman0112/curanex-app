@@ -47,6 +47,7 @@ export default function TrainerScreen() {
       <View style={s.health}>
         <Text style={[type.small, { color: colors.ink }]}>
           Using: {h.profile ? [h.profile.age && `age ${h.profile.age}`, h.profile.weightKg && `${h.profile.weightKg} kg`, h.profile.goal && `goal: ${h.profile.goal}`].filter(Boolean).join(' · ') : 'no profile yet'}
+          {!!h.profile?.conditions.length && ' · Saved conditions: ' + h.profile.conditions.join(', ')}
           {tags.length ? ` · ${tags.map(tagLabel).join(', ')}` : ''}
           {vitals?.bp_sys ? ` · BP ${vitals.bp_sys}/${vitals.bp_dia ?? '?'}` : ''}
         </Text>

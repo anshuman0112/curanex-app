@@ -51,3 +51,41 @@ def test_meal_plan_keeps_five_meals_and_strips_doses(client):
         body = client.post("/v1/meal-plan", json={"profile": {"age": "40", "sex": "Male", "diet": "Vegetarian"}}).json()
     assert len(body["meals"]) == 5 and body["error"] is None
     assert "500 mg" not in body["tips"][0]
+
+
+def test_regenerate_retries_portion_changes_and_keeps_profile(client):
+    def reply(names):
+        return {"content": json.dumps({"meals": [{"name": name} for name in names]})}
+
+    profile = {"conditions": ["AIDS"], "allergies": ["Peanuts"], "diet": "Vegan"}
+    different = ["Idli", "Guava", "Dal rice", "Chana", "Roti and beans"]
+    with patch("api.nutrition.chat_completion", side_effect=[reply(["Oats (200g)"] + different[1:]), reply(different)]) as generate:
+        result = client.post("/v1/meal-plan", json={"profile": profile, "previous_meals": ["Oats (100g)"]}).json()
+    assert [meal["name"] for meal in result["meals"]] == different
+    assert generate.call_count == 2
+    person = json.loads(generate.call_args.args[0][1]["content"])["person"]
+    assert all(person[k] == v for k, v in profile.items())
+
+
+def test_repeat_plan_reports_failure(client):
+    same = {"content": json.dumps({"meals": [{"name": "Rice"}] * 5})}
+    with patch("api.nutrition.chat_completion", return_value=same):
+        result = client.post("/v1/meal-plan", json={"profile": {}, "previous_meals": ["Rice"]}).json()
+    assert result["error"] and not result["meals"]
+
+
+def test_onboarding_diets_and_allergies(client):
+    def plan(food):
+        return {"content": json.dumps({"meals": [{"name": dish} for dish in ["Poha", "Guava", food, "Chana", "Millet roti"]]})}
+
+    for diet, refused, allowed in [
+        ("Vegetarian", "Egg curry", "Paneer curry"),
+        ("Non-veg", "Tofu rice", "Chicken curry"),
+        ("Vegan", "Paneer curry", "Tofu rice"),
+        ("Jain", "Potato sabzi", "Lentil curry"),
+        ("Eggetarian", "Fish curry", "Egg curry"),
+        ("Non-veg", "Prawns with peanuts", "Chicken stew"),
+    ]:
+        with patch("api.nutrition.chat_completion", side_effect=[plan(refused), plan(allowed)]):
+            result = client.post("/v1/meal-plan", json={"profile": {"diet": diet, "allergies": ["Peanuts"]}}).json()
+            assert result["meals"][2]["name"] == allowed

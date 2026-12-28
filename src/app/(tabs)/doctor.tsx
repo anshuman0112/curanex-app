@@ -28,7 +28,18 @@ export default function DoctorScreen() {
   const [attachError, setAttachError] = useState('');
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  useEffect(() => { health().then(setOnline); }, []);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      const ok = await health();
+      if (!active) return;
+      setOnline(ok);
+      if (!ok) timer = setTimeout(check, 15000);
+    }
+    check();
+    return () => { active = false; clearTimeout(timer); };
+  }, []);
   useEffect(() => { if (params.q) setInput(params.q); }, [params.q]);
 
   async function send(message: string, extra?: Parameters<typeof sendTurn>[1]) {
@@ -125,11 +136,12 @@ export default function DoctorScreen() {
                   case 'form_request': return <FormRequestCard key={key} block={b} done={answered[key]}
                     onSubmit={v => { markAnswered(key); send('', { form_values: v, model_id: b.model_id, label: Object.entries(v).filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`).join(' · ') }); }} />;
                   case 'upload_request': return <UploadRequestCard key={key} block={b} done={answered[key]}
-                    onSubmit={async (uri, otherViews) => {
+                    onSubmit={async (uri, otherViews, allowVision) => {
                       if (otherViews.length > 3) throw new Error('Select up to four views of one exam.');
                       const [id, ...views] = await Promise.all([uri, ...otherViews].map(uploadImage));
+                      setOnline(true);
                       markAnswered(key);
-                      await send('', { image_id: id, additional_views: views, model_id: b.model_id,
+                      await send('', { allow_vision_fallback: allowVision, image_id: id, additional_views: views, model_id: b.model_id,
                         label: views.length ? 'X-ray study uploaded' : 'Image uploaded' });
                     }} />;
                 }

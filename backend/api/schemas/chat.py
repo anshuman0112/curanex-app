@@ -17,6 +17,7 @@ class ChatRequest(BaseModel):
     history: list[Turn] = []
     form_values: dict[str, Any] | None = None
     image_id: str | None = None
+    allow_vision_fallback: bool = False
     additional_views: list[str] = Field(default_factory=list, max_length=3)
     model_id: str | None = None
     report_text: str | None = None

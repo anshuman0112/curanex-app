@@ -95,7 +95,7 @@ function Picker({ label, options, value, onChange }: { label: string; options: s
 
 function TagInput({ label, values, onChange, suggestions = [], placeholder }: { label: string; values: string[]; onChange: (v: string[]) => void; suggestions?: string[]; placeholder: string }) {
   const [t, setT] = useState('');
-  const add = (v: string) => { const x = v.trim(); if (x && !values.includes(x)) onChange([...values, x]); setT(''); };
+  const add = (v: string) => { const x = v.trim(); if (x && !values.some(v => v.toLowerCase() === x.toLowerCase())) onChange([...values, x]); setT(''); };
   return (
     <View style={{ gap: 8 }}>
       <Text style={[type.label, { color: colors.muted }]}>{label}</Text>
@@ -104,7 +104,7 @@ function TagInput({ label, values, onChange, suggestions = [], placeholder }: { 
         {suggestions.filter(x => !values.includes(x)).map(x => <Chip key={x} label={`+ ${x}`} onPress={() => add(x)} />)}
       </View>
       <View style={s.tagRow}>
-        <TextInput value={t} onChangeText={setT} onSubmitEditing={() => add(t)} placeholder={placeholder} placeholderTextColor={colors.subtle} style={s.tagInput} />
+        <TextInput value={t} onChangeText={setT} onSubmitEditing={() => add(t)} onBlur={() => add(t)} placeholder={placeholder} placeholderTextColor={colors.subtle} style={s.tagInput} />
         <Pressable onPress={() => add(t)} disabled={!t.trim()} style={[s.tagAdd, !t.trim() && { opacity: 0.4 }]}><Plus size={16} color="#fff" /></Pressable>
       </View>
     </View>

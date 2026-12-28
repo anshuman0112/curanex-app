@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import Svg, { Circle } from 'react-native-svg';
 import { Card, Chip, DarkCard, Eyebrow, PrimaryButton, ProgressBar, Screen, SectionTitle, useWide } from '../../components/ui';
 import { Camera, Check, Drop, Plus } from '../../components/icons';
 import { todaysMeals, useHealth } from '../../store/health';
-import { MEAL_PLAN } from '../../data/content';
 import { analyseFood, FoodResult, getMealPlan, getTargets, MealPlan, Nutrients, PlanMeal, Targets } from '../../lib/api';
 import { colors, fonts, radius, type } from '../../theme';
 
@@ -37,21 +36,42 @@ export default function NutritionScreen() {
   const [planError, setPlanError] = useState('');
 
   const conditions = h.profile?.conditions ?? [];
-  const adapted = conditions.length ? `Adapted for ${conditions.join(', ').toLowerCase()} · ${h.profile?.diet || 'any diet'}` : `${h.profile?.diet || 'Balanced'} plan`;
+  const adapted = conditions.length ? `Profile conditions: ${conditions.join(', ')} · ${h.profile?.diet || 'any diet'}` : `${h.profile?.diet || 'Balanced'} plan`;
 
-  const makePlan = useCallback(async () => {
+  const requestId = useRef(0);
+  const makePlan = useCallback(async (previousMeals: string[] = []) => {
     if (!h.profile) return;
-    setPlanning(true); setPlanError('');
+    const id = ++requestId.current;
+    setPlanning(true);
+    setPlanError('');
     try {
-      const p = await getMealPlan(h.profile);
-      if (p.error) setPlanError(p.error); else setPlan(p);
+      const p = await getMealPlan(h.profile, previousMeals);
+      if (id !== requestId.current) return;
+      if (p.error || !p.meals.length) {
+        setPlanError(p.error || 'No meals were returned. Please try again.');
+        return;
+      }
+      setPlan(p);
       setTargets(p.targets);
-    } catch { setPlanError('The meal planner needs the Curanex server. Showing a sample plan.'); }
-    setPlanning(false);
+    } catch {
+      if (id === requestId.current) setPlanError('Could not reach the meal planner. Please try again.');
+    } finally {
+      if (id === requestId.current) setPlanning(false);
+    }
   }, [h.profile]);
 
-  useEffect(() => { if (h.profile) getTargets(h.profile).then(t => t && setTargets(t)); }, [h.profile]);
-  useEffect(() => { if (h.profile && !plan && !planning) makePlan(); }, [h.profile]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPlan(null);
+    setTargets(null);
+    if (h.profile) {
+      makePlan();
+      const id = requestId.current;
+      getTargets(h.profile).then(t => {
+        if (t && id === requestId.current) setTargets(old => old ?? t);
+      });
+    }
+    return () => { requestId.current++; };
+  }, [makePlan]);
 
   const snap = async () => {
     setSnapError('');
@@ -82,7 +102,7 @@ export default function NutritionScreen() {
     setPhoto(null); setFood(null);
   };
 
-  const planMeals: PlanMeal[] = plan?.meals.length ? plan.meals : MEAL_PLAN.map(m => ({ time: m.time, name: m.name, why: m.tag ?? '', kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat }));
+  const planMeals: PlanMeal[] = plan?.meals ?? [];
 
   return (
     <Screen>
@@ -146,10 +166,11 @@ export default function NutritionScreen() {
       {photo && (reading || food) && <SnapResult uri={photo} food={food} onAdd={addSnap} onClose={() => { setPhoto(null); setFood(null); }} />}
 
       {/* Plan */}
-      <SectionTitle eyebrow="Today’s plan" title="Meals for you" action={<Chip label={planning ? 'Planning…' : 'Regenerate'} onPress={() => !planning && makePlan()} />} />
+      <SectionTitle eyebrow="Today’s plan" title="Meals for you" action={<Chip label={planning ? 'Planning…' : 'Regenerate'} onPress={() => !planning && makePlan(planMeals.map(m => m.name))} />} />
       <Text style={[type.small, { color: colors.muted, marginTop: -6, marginBottom: 12 }]}>
-        {plan?.meals.length ? `${adapted} · about ${goal.kcal} kcal a day` : planning ? 'Making a plan for your body, diet and health…' : `Sample plan. ${planError}`}
+        {plan?.meals.length ? `${adapted} · about ${goal.kcal} kcal a day` : planning ? 'Making a plan for your body, diet and health…' : `${planError}`}
       </Text>
+      {!!plan && !!planError && <Text style={[type.small, { color: colors.warn, marginBottom: 12 }]}>{planError}</Text>}
       {planning && !plan && <ActivityIndicator color={colors.accent} style={{ marginBottom: 12 }} />}
       <View style={s.planGrid}>
         {planMeals.map(m => {

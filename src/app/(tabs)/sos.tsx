@@ -6,7 +6,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { Card, Eyebrow, Screen, SectionTitle } from '../../components/ui';
 import { Phone, Pin, Shield, Close, Check } from '../../components/icons';
 import { useHealth } from '../../store/health';
-import { FIRST_AID } from '../../data/content';
+import { FIRST_AID, profileGuides } from '../../data/content';
 import { colors, fonts, radius, type } from '../../theme';
 
 const HOLD_MS = 3000;
@@ -15,6 +15,7 @@ type Phase = 'idle' | 'holding' | 'countdown' | 'sent';
 
 export default function SOSScreen() {
   const { profile } = useHealth();
+  const personal = profileGuides(profile?.conditions ?? []);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState(0);
   const [count, setCount] = useState(COUNTDOWN);
@@ -137,31 +138,36 @@ export default function SOSScreen() {
       </View>
 
       {/* First aid — offline */}
-      <SectionTitle eyebrow="Works offline" title="First aid guides" />
-      <View style={{ gap: 10 }}>
-        {FIRST_AID.map(g => (
-          <Card key={g.id} style={{ padding: 0 }}>
-            <Pressable onPress={() => setOpen(o => (o === g.id ? null : g.id))} style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={s.faIcon}><Shield size={18} color={colors.sos} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={[type.h3, { color: colors.ink }]}>{g.title}</Text>
-                <Text style={[type.small, { color: colors.muted }]}>{g.when}</Text>
-              </View>
-              <Text style={[type.h3, { color: colors.muted }]}>{open === g.id ? '–' : '+'}</Text>
-            </Pressable>
-            {open === g.id && (
-              <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 8 }}>
-                {g.steps.map((st, i) => (
-                  <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
-                    <Text style={[type.small, { color: colors.sos, fontFamily: fonts.semibold, width: 18 }]}>{i + 1}</Text>
-                    <Text style={[type.body, { color: colors.ink, flex: 1 }]}>{st}</Text>
+      {[personal, FIRST_AID].map(guides => guides.length > 0 && (
+        <View key={guides === personal ? 'personal' : 'general'}>
+          <SectionTitle eyebrow={guides === personal ? 'Saved in your profile' : 'Works offline'}
+            title={guides === personal ? 'Your conditions' : 'First aid guides'} />
+          <View style={{ gap: 10 }}>
+            {guides.map(g => (
+              <Card key={g.id} style={{ padding: 0 }}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open === g.id }} onPress={() => setOpen(o => (o === g.id ? null : g.id))} style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <View style={s.faIcon}><Shield size={18} color={colors.sos} /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[type.h3, { color: colors.ink }]}>{g.title}</Text>
+                    <Text style={[type.small, { color: colors.muted }]}>{g.when}</Text>
                   </View>
-                ))}
-              </View>
-            )}
-          </Card>
-        ))}
-      </View>
+                  <Text style={[type.h3, { color: colors.muted }]}>{open === g.id ? '–' : '+'}</Text>
+                </Pressable>
+                {open === g.id && (
+                  <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 8 }}>
+                    {g.steps.map((st, i) => (
+                      <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
+                        <Text style={[type.small, { color: colors.sos, fontFamily: fonts.semibold, width: 18 }]}>{i + 1}</Text>
+                        <Text style={[type.body, { color: colors.ink, flex: 1 }]}>{st}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </Card>
+            ))}
+          </View>
+        </View>
+      ))}
     </Screen>
   );
 }

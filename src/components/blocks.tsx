@@ -75,15 +75,16 @@ const KIND_LABEL: Record<string, string> = { skin_photo: 'Skin photo', dental_ph
 /** Kinds where a hospital scan file (DICOM, or a .zip of one series) can be uploaded instead of a picture. */
 const SCAN_KINDS = new Set(['ct_scan', 'brain_mri', 'chest_xray', 'knee_xray', 'bone_xray', 'ultrasound']);
 
-export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Block, { type: 'upload_request' }>; onSubmit: (uri: string, otherViews: string[]) => Promise<void>; done?: boolean }) {
+export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Block, { type: 'upload_request' }>; onSubmit: (uri: string, otherViews: string[], allowVision: boolean) => Promise<void>; done?: boolean }) {
   const [uri, setUri] = useState<string | null>(null);
+  const [allowVision, setAllowVision] = useState(false);
   const [otherViews, setOtherViews] = useState<string[]>([]);
   const [scanName, setScanName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const analyse = async (image: string) => {
     setBusy(true); setError('');
-    try { await onSubmit(image, otherViews); } catch (e) { setError(e instanceof Error ? e.message : 'That image could not be used.'); setUri(null); setScanName(null); setOtherViews([]); }
+    try { await onSubmit(image, otherViews, allowVision); } catch (e) { setError(e instanceof Error ? e.message : 'That image could not be used.'); setUri(null); setScanName(null); setOtherViews([]); }
     setBusy(false);
   };
   const pick = async (camera: boolean) => {
@@ -128,6 +129,14 @@ export function UploadRequestCard({ block, onSubmit, done }: { block: Extract<Bl
           <Pressable disabled={done} onPress={() => pick(false)} style={s.pickBtn}><Text style={[type.small, { fontFamily: fonts.medium }]}>Choose file</Text></Pressable>
           {SCAN_KINDS.has(block.kind) && <Pressable disabled={done} onPress={pickScan} style={s.pickBtn}><Text style={[type.small, { fontFamily: fonts.medium }]}>Scan file (DICOM)</Text></Pressable>}
         </View>
+      )}
+      {uri && !done && (block.kind === 'dental_photo' || block.kind === 'skin_photo') && (
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: allowVision }}
+          onPress={() => setAllowVision(v => !v)} disabled={busy} style={{ marginTop: 12 }}>
+          <Text style={[type.small, { color: colors.ink }]}>
+            {allowVision ? '☑' : '☐'} If screening fails, send this photo to an external AI service for a description only. Remove identifying details first.
+          </Text>
+        </Pressable>
       )}
       {uri && !done && (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, alignItems: 'center' }}>

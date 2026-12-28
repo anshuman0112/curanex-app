@@ -3,7 +3,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api import cloud, nutrition
 from api.auth.deps import optional_user
@@ -39,7 +39,11 @@ def nutrition_targets(body: ProfileIn) -> dict:
     return nutrition.targets(body.profile)
 
 
+class MealPlanIn(ProfileIn):
+    previous_meals: list[str] = Field(default_factory=list, max_length=6)
+
+
 @router.post("/meal-plan")
 @router.post("/v1/meal-plan")
-def meal_plan(body: ProfileIn) -> dict:
-    return nutrition.meal_plan(body.profile)
+def meal_plan(body: MealPlanIn) -> dict:
+    return nutrition.meal_plan(body.profile, body.previous_meals)

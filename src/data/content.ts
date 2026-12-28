@@ -30,6 +30,30 @@ export const FIRST_AID: Guide[] = [
     'Cover loosely with cling film or a clean cloth.', 'Do not use ice, butter or toothpaste. Get help for large burns.'] },
 ];
 
+// Sources: https://www.cdc.gov/hiv/living-with/ and https://medlineplus.gov/ency/article/001927.htm
+export function profileGuides(conditions: string[]): Guide[] {
+  const unique = new Map<string, string>();
+  for (const entry of conditions) {
+    const name = entry.trim();
+    if (!name) continue;
+    const key = /^(?:hiv|aids|hiv\s*\/\s*aids|h\.i\.v\.?|a\.i\.d\.s\.?)$/i.test(name)
+      ? 'hiv-aids' : name.toLowerCase();
+    if (!unique.has(key)) unique.set(key, name);
+  }
+  return Array.from(unique, ([key, name]) => ({
+    id: 'profile-' + key,
+    title: key === 'hiv-aids' ? 'HIV / AIDS' : name,
+    when: key === 'hiv-aids' ? 'When to get help and what to tell your care team' : 'Emergency preparation for this saved condition',
+    steps: [
+      'Call 112 for severe trouble breathing, sudden confusion or loss of consciousness.',
+      key === 'hiv-aids'
+        ? 'For new or worsening symptoms, contact your HIV care team promptly. Tell them which medicines you take.'
+        : 'Follow the emergency plan your clinician gave you for ' + name + '. If you have no plan, ask your care team for one.',
+      'Show the treating clinician your Medical ID, medicines and allergies.',
+    ],
+  }));
+}
+
 export type Exercise = { name: string; muscle: string; sets: number; reps?: number; seconds?: number; cue: string };
 export const TODAY_WORKOUT: { title: string; focus: string; minutes: number; note: string; exercises: Exercise[] } = {
   title: 'Low-impact strength', focus: 'Full body', minutes: 24,

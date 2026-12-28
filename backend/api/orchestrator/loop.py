@@ -37,7 +37,8 @@ def _text(text: str) -> dict:
 
 
 def _profile(req: ChatRequest) -> dict:
-    return (req.context or {}).get("profile") or {}
+    profile = (req.context or {}).get("profile")
+    return profile if isinstance(profile, dict) else {}
 
 
 def _system(req: ChatRequest, extra: str = "") -> str:
@@ -66,7 +67,32 @@ def explain_report(req: ChatRequest) -> list[dict]:
     return blocks
 
 
+def _saved_conditions(req: ChatRequest) -> str | None:
+    question = re.sub(r"\s+", " ", req.message.lower().strip().rstrip("?.! "))
+    question = re.sub(r"\b(?:diesase|diesease|desease|disese|diseas)(s?)\b", r"disease\1", question)
+    if not re.fullmatch(
+        r"(?:please )?(?:(?:can|could) you )?(?:tell me |remind me )?"
+        r"(?:(?:what|which) (?:health |medical )?(?:diseases?|diseas|conditions?|illness(?:es)?|health problems?) "
+        r"(?:(?:do |did )?i (?:have|had|saved?|added?|entered?|listed?|recorded?)|are (?:saved|listed|recorded))"
+        r"|(?:what (?:are|is)|list|show(?: me)?|remember) my (?:saved |known |medical |health )?(?:diseases?|conditions?|illness(?:es)?|health problems?)"
+        r"|(?:what|which) (?:illness|disease|condition) (?:have i got|am i suffering from)"
+        r"|what(?:'s| is) (?:my diagnosis|in my medical history))"
+        r"(?: (?:in|on|from) my (?:health |medical )?(?:profile|records?|history))?(?: please)?",
+        question,
+    ):
+        return None
+    saved = _profile(req).get("conditions")
+    names = [name.strip() for name in saved if isinstance(name, str) and name.strip()] if isinstance(saved, list) else []
+    if not names:
+        return "I don't see any conditions saved in this profile. You can add them under Conditions in your profile."
+    return "You listed these conditions in your profile: " + ", ".join(names) + ". These are self-reported entries, not a diagnosis."
+
+
 def orchestrate(req: ChatRequest, owner_id: int | None = None) -> list[dict]:
+    if not (req.report_text or req.model_id or req.image_id or req.form_values):
+        saved = _saved_conditions(req)
+        if saved:
+            return [_text(saved)]
     # Handle device-only questions before searching for symptom matches.
     if not req.report_text and not req.model_id and re.fullmatch(
         r"(?:(?:i have no [a-z ]{1,48},? )?just (?:a )?question about my (?:smart)?watch|"
@@ -128,13 +154,27 @@ def ask_for_inputs(entry: dict, req: ChatRequest, reason: str | None = None) -> 
             T.form_request_block(entry, T.form_fields(entry, missing, pre), pre)]
 
 
+def _image_fallback(entry: dict, image: bytes) -> list[dict]:
+    """Report observations separately. Do not fabricate a model score."""
+    seen = vision.identify(image, attempts=1, timeout=16)
+    kind = seen.get("kind", "unknown")
+    if vision.route(kind, seen.get("body_part", "")) != entry["id"]:
+        return [_text("No screening result. The AI reader could not confirm the requested image type. "
+                      "Please try a clear, well-lit photo of the requested area."), T.upload_request_block(entry)]
+    observations = [line for line in seen.get("findings", []) if isinstance(line, str) and line.strip()]
+    if not observations:
+        return [_text("No screening result. The AI reader could not describe the photo. Please retake it."), T.upload_request_block(entry)]
+    return [_text("AI image description only. No screening score was produced. "
+                  + " ".join(observations)[:600] + " This cannot confirm or rule out disease. Please have a clinician review the image.")]
+
+
 def _predict(entry: dict, req: ChatRequest, inputs: dict, owner_id: int | None = None) -> dict | list[dict]:
     """Prediction dict, or blocks to return instead (missing inputs / errors)."""
     inputs = T.coerce(entry, {**T.prefill(entry, _profile(req)), **inputs})
     if T.is_image_model(entry):
         image = load_image(req.image_id or "", owner_id)
         if image is None:
-            return ask_for_inputs(entry, req)
+            return ask_for_inputs(entry, req, "This image has expired or isn't accessible. Please upload it again.")
         # Only the arm model has a study-level operating point. Never trust a client-supplied array of pixels.
         inputs.pop("additional_views", None)
         if req.additional_views and entry.get("upload_kind") != "bone_xray":
@@ -165,11 +205,21 @@ def _predict(entry: dict, req: ChatRequest, inputs: dict, owner_id: int | None =
             return [_text("I still need a few details to run this check."),
                     T.form_request_block(entry, T.form_fields(entry, missing, pre), pre)]
     try:
-        return workers.predict(entry.get("worker", "tabular"), entry["id"], inputs)
+        prediction = workers.predict(entry.get("worker", "tabular"), entry["id"], inputs)
+        if (entry.get("upload_kind") == "dental_photo" and prediction.get("warnings")
+                and T.is_image_model(entry)):
+            if req.allow_vision_fallback:
+                return _image_fallback(entry, image)
+            return [_text("The model couldn't see the teeth clearly enough for a reliable result. Try a closer, well-lit photo."),
+                    T.upload_request_block(entry)]
+        return prediction
     except workers.WorkerError as e:
         log.warning("worker_error", model_id=entry["id"], status=e.status)
         if e.status == 422:
             return [_text(f"I couldn't use those inputs: {e}. Please check them and try again.")]
+        if (req.allow_vision_fallback and T.is_image_model(entry)
+                and entry.get("upload_kind") in {"dental_photo", "skin_photo"}):
+            return _image_fallback(entry, image)
         return [_text("The screening model is unavailable right now. Please try again in a minute, "
                       "or describe your symptoms and I'll help without it.")]
 
