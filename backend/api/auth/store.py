@@ -7,6 +7,8 @@
 Keys live in backend/.env (git-ignored); missing keys are generated there on first use.
 """
 
+from __future__ import annotations
+
 import hashlib
 import hmac
 import json
@@ -16,8 +18,12 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cryptography.fernet import Fernet
+
+if TYPE_CHECKING:
+    from api.auth.postgres import PostgresConnection
 
 BACKEND = Path(__file__).resolve().parents[2]
 DB = BACKEND / "data" / "curanex.db"
@@ -61,7 +67,16 @@ def db_path() -> Path:
     return Path(os.environ.get("CURANEX_DB", str(DB)))
 
 
-def connect() -> sqlite3.Connection:
+def postgres_enabled() -> bool:
+    return bool(env_value("CURANEX_POSTGRES_DSN"))
+
+
+def connect() -> sqlite3.Connection | PostgresConnection:
+    dsn = env_value("CURANEX_POSTGRES_DSN")
+    if dsn:
+        from api.auth.postgres import PostgresConnection
+
+        return PostgresConnection(dsn)
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, check_same_thread=False)
@@ -85,7 +100,7 @@ def hash_password(password: str, salt: str) -> str:
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
 
 
-def audit(con: sqlite3.Connection, user_id: int | None, action: str, case_id: int | None = None) -> None:
+def audit(con: sqlite3.Connection | PostgresConnection, user_id: int | None, action: str, case_id: int | None = None) -> None:
     con.execute("INSERT INTO audit (user_id, action, case_id, at) VALUES (?, ?, ?, ?)", (user_id, action, case_id, time.time()))
 
 
@@ -93,23 +108,26 @@ def create_user(email: str, password: str, name: str, role: str, details: dict |
     email = email.strip().lower()
     admin_email = env_value("ADMIN_EMAIL").strip().lower()
     if admin_email and email == admin_email:
+        if postgres_enabled():
+            raise ValueError("This email is reserved for the pre-provisioned administrator.")
         role, status = "admin", "approved"
     else:
         status = "pending" if role == "doctor" else "approved"
     salt = secrets.token_hex(16)
-    with _lock:
-        con = connect()
-        try:
-            cur = con.execute("INSERT INTO users (email, name, role, status, details, salt, pw_hash, created) VALUES (?,?,?,?,?,?,?,?)",
-                              (email, name, role, status, json.dumps(details or {}), salt, hash_password(password, salt), time.time()))
-        except sqlite3.IntegrityError:
-            con.close()
-            raise ValueError("An account with this email already exists.") from None
-        audit(con, cur.lastrowid, f"signup:{role}")
+    con = connect()
+    try:
+        user = con.execute(
+            "INSERT INTO users (email, name, role, status, details, salt, pw_hash, created) VALUES (?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (email) DO NOTHING RETURNING *",
+            (email, name, role, status, json.dumps(details or {}), salt, hash_password(password, salt), time.time()),
+        ).fetchone()
+        if user is None:
+            raise ValueError("An account with this email already exists.")
+        audit(con, user["id"], f"signup:{role}")
         con.commit()
-        user = dict(con.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
         con.close()
-    return public(user)
+    return public(dict(user))
 
 
 def public(user: dict) -> dict:
@@ -145,6 +163,8 @@ def make_sync_key(user_id: int) -> str:
     key = "cx_" + secrets.token_urlsafe(24)
     with _lock:
         con = connect()
+        if postgres_enabled():
+            con.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,))
         con.execute("DELETE FROM sync_keys WHERE user_id = ?", (user_id,))
         con.execute("INSERT INTO sync_keys VALUES (?, ?, ?)", (hashlib.sha256(key.encode()).hexdigest(), user_id, time.time()))
         audit(con, user_id, "watch:sync-key")

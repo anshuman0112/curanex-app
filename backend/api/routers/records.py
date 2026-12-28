@@ -65,11 +65,14 @@ def doctors(user: dict = Depends(require_role("patient"))) -> list[dict]:
 def create_case(body: NewCase, user: dict = Depends(require_role("patient"))) -> dict:
     con = store.connect()
     data = body.model_dump(exclude={"title"})
-    cur = con.execute("INSERT INTO cases (patient_id, title, data, created) VALUES (?, ?, ?, ?)", (user["id"], body.title, store.seal(data), time.time()))
-    store.audit(con, user["id"], "case:create", cur.lastrowid)
+    case_id = con.execute(
+        "INSERT INTO cases (patient_id, title, data, created) VALUES (?, ?, ?, ?) RETURNING id",
+        (user["id"], body.title, store.seal(data), time.time()),
+    ).fetchone()["id"]
+    store.audit(con, user["id"], "case:create", case_id)
     con.commit()
-    cloud.save("cases", {"user_id": user["id"], "user_email": user["email"], "local_case_id": cur.lastrowid, "title": body.title, "data": data})
-    out = _case(con, cur.lastrowid)
+    cloud.save("cases", {"user_id": user["id"], "user_email": user["email"], "local_case_id": case_id, "title": body.title, "data": data})
+    out = _case(con, case_id)
     con.close()
     return out
 
@@ -99,7 +102,11 @@ def share(case_id: int, body: Share, user: dict = Depends(require_role("patient"
     if not doc:
         con.close()
         raise HTTPException(status_code=404, detail="No approved doctor found. Pick one from the list.")
-    con.execute("INSERT OR REPLACE INTO shares (case_id, doctor_id, granted, revoked) VALUES (?, ?, ?, NULL)", (case_id, doc["id"], time.time()))
+    con.execute(
+        "INSERT INTO shares (case_id, doctor_id, granted, revoked) VALUES (?, ?, ?, NULL) "
+        "ON CONFLICT(case_id, doctor_id) DO UPDATE SET granted = excluded.granted, revoked = NULL",
+        (case_id, doc["id"], time.time()),
+    )
     store.audit(con, user["id"], f"case:share:{doc['id']}", case_id)
     con.commit()
     out = _case(con, case_id)

@@ -61,9 +61,12 @@ _drain_lock = threading.Lock()
 
 
 def _queue():
+    if store.postgres_enabled():
+        return store.connect()
     path = store.db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
     db.execute("""CREATE TABLE IF NOT EXISTS cloud_pending (
         seq INTEGER PRIMARY KEY, project TEXT NOT NULL, object_path TEXT NOT NULL,
         content_type TEXT NOT NULL, payload BLOB NOT NULL, attempts INTEGER DEFAULT 0,
@@ -84,8 +87,8 @@ def pending(user_id: int) -> int:
     if not enabled():
         return 0
     with closing(_queue()) as db:
-        return db.execute("SELECT count(*) FROM cloud_pending WHERE project=? AND object_path LIKE ?",
-                          (_conf()[0], f"{int(user_id)}/%")).fetchone()[0]
+        return db.execute("SELECT count(*) AS pending FROM cloud_pending WHERE project=? AND object_path LIKE ?",
+                          (_conf()[0], f"{int(user_id)}/%")).fetchone()["pending"]
 
 
 def flush() -> None:
@@ -94,26 +97,28 @@ def flush() -> None:
         return
     with _drain_lock, closing(_queue()) as db:
         project = _conf()[0]
+        query = """SELECT seq, object_path, content_type, payload, attempts FROM cloud_pending
+                   WHERE project=? AND due<=? AND NOT EXISTS (
+                       SELECT 1 FROM cloud_pending older
+                       WHERE older.project=cloud_pending.project AND older.seq<cloud_pending.seq
+                       AND substr(older.object_path, 1, instr(older.object_path, '/')) =
+                           substr(cloud_pending.object_path, 1, instr(cloud_pending.object_path, '/'))
+                   ) ORDER BY seq LIMIT 1"""
+        if store.postgres_enabled():
+            query = query.replace("instr(", "strpos(") + " FOR UPDATE SKIP LOCKED"
         for _ in range(32):
-            job = db.execute("""SELECT seq, object_path, content_type, payload, attempts FROM cloud_pending
-                                WHERE project=? AND due<=? AND NOT EXISTS (
-                                    SELECT 1 FROM cloud_pending older
-                                    WHERE older.project=cloud_pending.project AND older.seq<cloud_pending.seq
-                                    AND substr(older.object_path, 1, instr(older.object_path, '/')) =
-                                        substr(cloud_pending.object_path, 1, instr(cloud_pending.object_path, '/'))
-                                ) ORDER BY seq LIMIT 1""", (project, time.time())).fetchone()
-            if job is None:
-                return
-            seq, path, mime, payload, attempts = job
-            try:
-                _upload(path, store.records_cipher().decrypt(payload), mime)
-            except Exception as exc:
-                log.warning("cloud_upload_deferred", error=type(exc).__name__, attempt=attempts + 1)
-                with db:
+            with db:
+                job = db.execute(query, (project, time.time())).fetchone()
+                if job is None:
+                    return
+                seq, attempts = job["seq"], job["attempts"]
+                try:
+                    _upload(job["object_path"], store.records_cipher().decrypt(bytes(job["payload"])), job["content_type"])
+                except Exception as exc:
+                    log.warning("cloud_upload_deferred", error=type(exc).__name__, attempt=attempts + 1)
                     db.execute("UPDATE cloud_pending SET attempts=attempts+1, due=? WHERE seq=?",
                                (time.time() + min(300, 2 ** min(attempts + 1, 9)), seq))
-                continue
-            with db:
+                    continue
                 db.execute("DELETE FROM cloud_pending WHERE seq=?", (seq,))
         _wake.set()
 
@@ -190,7 +195,7 @@ def latest_pending(table: str, user_id: int) -> dict | None:
                             ORDER BY seq DESC LIMIT 1""", (_conf()[0], f"{int(user_id)}/{table}/%")).fetchone()
     if not job:
         return None
-    return json.loads(store.records_cipher().decrypt(job[0]))
+    return json.loads(store.records_cipher().decrypt(bytes(job["payload"])))
 
 
 def rows(table: str, user_id: int, limit: int = 100, user_column: str = "user_id") -> list[dict]:

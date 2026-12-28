@@ -1,6 +1,17 @@
 # Curanex release handoff
 
-**Next action: connect an always-on API to the deployed web preview at https://curanex-app.vercel.app.** User requested deployment to the anshuman01 workspace. Never ask for the six-digit code in chat. Check project status before retrying. The GitHub branch is master in curanex-app.git. Storage changes 4b5f033, model changes 14c1d8a. Check git log and git status before continuing. Leave the user's .gitignore, launch settings and untracked Kaggle outputs alone.
+**Next action: resume the Vercel + Supabase migration below.** User requested deployment to the anshuman01 workspace. Never ask for the six-digit code in chat. Check project status before retrying. The GitHub branch is master in curanex-app.git. Storage changes 4b5f033, model changes 14c1d8a. Check git log and git status before continuing. Leave the user's .gitignore, launch settings and untracked Kaggle outputs alone.
+
+## Vercel + Supabase migration
+
+The owner selected the full-app migration with no new paid service or card. Oracle signup stopped at card verification. Keep the live frontend in demo mode until a real end-to-end staging test passes.
+
+- [x] Added a transaction-pooler-compatible Postgres path for existing accounts, sessions, case sharing, doctor roles and encrypted cloud retry records. SQLite remains available for local development. Hosted signup reserves the admin email and does not auto-grant the admin role.
+- [x] Applied backend/supabase/accounts.sql to the connected Curanex project in the Supabase SQL Editor and verified eight tables in curanex_private. No account or patient records were copied. Database credentials stay out of Git and chat.
+- [ ] Provision a restricted database login with access only to curanex_private, configure its SSL pooler DSN as CURANEX_POSTGRES_DSN in staged server-side settings, and verify the hosted connection. Import the original numeric account IDs and keep the matching RECORDS_KEY before enabling any existing bucket. Use an isolated bucket for synthetic staging.
+- [ ] Move session image bytes out of local disk, preserve ownership on screening uploads, and arrange an execution mechanism for queued writes that survives serverless suspension. Validate the supported upload sizes and recoverability after instance recycling.
+- [ ] Build and size separate private model worker images for Vercel. The existing local torch worker image is ~4.7 GB, and five active ONNX artifacts only exist locally. Verify plan limits and the full catalog before exposing the API. Configure worker connections privately and keep Supabase secrets server-side.
+- [ ] In the staged deployment verify sign-in, account isolation, representative tabular and image screening, and synthetic watch sync with read-back after a cold start. Only then connect the production website. No live screening or cloud-sync test of the Vercel backend has run.
 
 ## Always-on backend deployment
 
