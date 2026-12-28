@@ -112,3 +112,32 @@ def drug_sections(drug: str, fields: tuple[str, ...]) -> list[dict]:
                                               (drug.strip().lower(),))]
     con.close()
     return sorted([r for r in rows if r.get("field") in fields], key=lambda r: (fields.index(r["field"]), r["part"]))
+
+
+def chapters(titles: list[str], section: str) -> list[dict]:
+    """Fetch only the requested clinical section of each exact reference chapter."""
+    if not titles or (os.getenv("HOSTED_DOCTOR_LIBRARY") != "1" and not DB.exists()):
+        return []
+    con = _connect()
+    try:
+        rows = con.execute(
+            f"SELECT * FROM chunks WHERE source='StatPearls' AND section=? "
+            f"AND title COLLATE NOCASE IN ({','.join('?' * len(titles))}) ORDER BY part",
+            (section, *titles))
+        return [_row(r) for r in rows]
+    finally:
+        con.close()
+
+
+@lru_cache(maxsize=2)
+def label_names() -> tuple[str, ...]:
+    """Index only public label metadata, never patient queries."""
+    if os.getenv("HOSTED_DOCTOR_LIBRARY") != "1" and not DB.exists():
+        return ()
+    con = _connect()
+    try:
+        return tuple(row[0] for row in con.execute(
+            "SELECT DISTINCT lower(json_extract(extra, '$.drug')) FROM chunks WHERE source LIKE 'Drug label%'"
+        ) if row[0] and len(row[0]) > 3)
+    finally:
+        con.close()

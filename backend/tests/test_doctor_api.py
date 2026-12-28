@@ -205,3 +205,40 @@ def test_no_adult_guidance_for_child_or_negated_cough(client, key):
     for age, history in [(6, "cough"), (32, "no cough")]:
         case = {"patient": {"age": age, "sex": "male"}, "symptoms": "fever for three days", "history": history}
         assert not client.post("/doctor/tests", json=case, headers=key).json().get("conditional_tests")
+
+
+def test_provider_rate_limit_does_not_block_doctor_requests(monkeypatch):
+    import httpx
+    from api.knowledge import llm
+
+    monkeypatch.setattr(llm, "_cooldown_until", 0.0)
+    response = httpx.Response(429, headers={"Retry-After": "60"}, request=httpx.Request("POST", "https://example.org"))
+    with patch.object(llm, "llm_configured", return_value=True), patch.object(llm.cache, "get", return_value=None), \
+            patch.object(llm.httpx, "post", return_value=response) as post, patch.object(llm.time, "sleep") as sleep:
+        assert llm.ask_json("system", "case") is None
+        assert llm.ask_json("system", "another case") is None
+        post.assert_called_once()
+        sleep.assert_not_called()
+
+
+def test_reference_mode_doctor_workflow(client, key):
+    case = {"symptoms": "fever and cough for 3 days", "history": "nose watering",
+            "patient": {"age": 32, "sex": "male", "weight_kg": 70, "kidney_disease": False,
+                        "liver_disease": False, "allergies": [], "current_medicines": ["dolo"]}}
+    hit = PASSAGES[0] | {"title": "Acute Bronchitis", "section": "History and Physical",
+                         "text": "Acute bronchitis commonly presents with cough and sometimes fever."}
+    management = hit | {"section": "Treatment / Management", "text": "Acute bronchitis is typically a self-limiting condition."}
+    with patch("api.knowledge.answer.ask_json", return_value=None), \
+            patch("api.knowledge.references.chapters", return_value=[hit]), \
+            patch("api.knowledge.answer.chapters", return_value=[management]), \
+            patch("api.knowledge.answer.medicine_card", return_value={"medicine": "dextromethorphan", "found": False}):
+        tests = client.post("/doctor/tests", json=case, headers=key).json()
+        assert tests["conditional_tests"][0]["sources"]
+        diff = client.post("/doctor/differential", json=case, headers=key).json()
+        assert diff["supported"][0]["evidence"][0]["text"] == hit["text"]
+        req = {"case": case, "question": "suggest some medicine", "working_diagnosis": "Acute bronchitis"}
+        review = client.post("/doctor/ask", json=req, headers=key).json()["review"]
+        assert review["medicines"][0]["sources"][0]["source"] == "CDC"
+        assert review["plan"][0]["text"] == management["text"]
+        case["patient"]["allergies"] = ["dextromethorphan"]
+        assert not client.post("/doctor/ask", json=req, headers=key).json()["review"]["medicines"]

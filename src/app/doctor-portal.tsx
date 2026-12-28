@@ -33,7 +33,7 @@ function Banner({ text, tone }: { text: string; tone: 'sos' | 'warn' }) {
 }
 
 function Status({ busy, error }: { busy: boolean; error: string }) {
-  if (busy) return <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><ActivityIndicator color={colors.accent} /><Text style={[type.small, { color: colors.muted }]}>Searching the library and checking every statement…</Text></View>;
+  if (busy) return <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><ActivityIndicator color={colors.accent} /><Text style={[type.small, { color: colors.muted }]}>Checking clinical references…</Text></View>;
   return error ? <Text style={[type.small, { color: colors.sos }]}>{error}</Text> : null;
 }
 
@@ -78,8 +78,8 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
     setChat(c => c.filter(t => t.a || t.error));
     setTreat(undefined); setOpen(undefined); setError('');
   }
-  function resetFindings(clearDiagnosis = true) {
-    resetReview(); setTests(undefined); setDiff(undefined); if (clearDiagnosis) setDiagnosis(''); setChat([]);
+  function resetFindings(clearDiagnosis = true, keepTests = false) {
+    resetReview(); if (!keepTests) setTests(undefined); setDiff(undefined); if (clearDiagnosis) setDiagnosis(''); setChat([]);
   }
   const values: Record<string, string> = Object.create(null);
   const notes: string[] = [];
@@ -138,7 +138,14 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
     setChat(c => [...c, { q }]); setQuestion(''); setAsking(true);
     try { const a = await askAI(auth(), theCase(), q, history, diagnosis.trim().length >= 2 ? diagnosis.trim() : undefined);
       if (version !== revision.current) return;
-      if (a.review_requested) { setTreat(a.review); setOpen(undefined); }
+      if (a.review_requested) {
+        setTreat(a.review); setOpen(undefined);
+        if (!a.review && !diff?.supported.length) {
+          const matches = await findDiseases(auth(), theCase());
+          if (version !== revision.current) return;
+          setDiff(matches);
+        }
+      }
       setChat(c => c.map((t, i) => (i === c.length - 1 ? { ...t, a } : t))); }
     catch (e) { if (version === revision.current) setChat(c => c.map((t, i) => (i === c.length - 1 ? { ...t, error: e instanceof Error ? e.message : 'No answer.' } : t))); }
     finally { setAsking(false); }
@@ -151,7 +158,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
     const version = revision.current;
     if (step.startsWith('treat:')) setTreat(undefined);
     if (step === 'tests') setTests(undefined);
-    if (step === 'diff') { setDiff(undefined); setTreat(undefined); }
+    if (step === 'diff') { setDiff(undefined); setTreat(undefined); setDiagnosis(''); }
     setBusy(step); setError('');
     try { const result = await f(); if (version === revision.current) set(result); } catch (e) { if (version === revision.current) setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(''); }
   }
@@ -168,7 +175,9 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
           <View style={{ flex: 1 }}><Choice label="Liver disease" value={liver} options={YN} onChange={v => { resetReview(); setLiver(v); }} /></View>
         </View>
         <Field label="Allergies (enter none if confirmed)" value={allergies} onChangeText={v => { resetReview(); setAllergies(v); }} placeholder="e.g. penicillin" />
+        {!allergies.trim() && <GhostButton label="Confirm no known allergies" onPress={() => { resetReview(); setAllergies('none'); }} />}
         <Field label="Current medicines (enter none if confirmed)" value={meds} onChangeText={v => { resetReview(); setMeds(v); }} />
+        {!meds.trim() && <GhostButton label="Confirm no current medicines" onPress={() => { resetReview(); setMeds('none'); }} />}
   </>;
   if (!canUse) return (
     <Screen>
@@ -252,7 +261,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
 
       <Card style={{ marginTop: 12, gap: 12 }}>
         <Text style={[type.h3, { color: colors.ink }]}>2. Report results</Text>
-        <Field label="Results (name: value) or clinical notes, one per line" maxLength={2000} value={report} onChangeText={v => { resetFindings(); setReport(v); }} multiline placeholder={'WBC: 15,800 (high)\nSpO2: 93%\nChest X-ray: right lower lobe consolidation'} />
+        <Field label="Results (name: value) or clinical notes, one per line" maxLength={2000} value={report} onChangeText={v => { resetFindings(true, true); setReport(v); }} multiline placeholder={'WBC: 15,800 (high)\nSpO2: 93%\nChest X-ray: right lower lobe consolidation'} />
         {!!notes.length && <Text style={type.small}>Included as clinical notes, separate from measured results: {notes.join(' / ')}</Text>}
         <PrimaryButton label={busy === 'diff' ? 'Working…' : 'Find likely diseases'} disabled={!!busy || asking} onPress={() => run('diff', () => findDiseases(auth(), theCase()), v => { setDiff(v); setTreat(undefined); })} />
       </Card>
@@ -267,7 +276,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
               <Text style={[type.body, { color: colors.ink, fontFamily: fonts.medium }]}>{d.disease}</Text>
               <Text style={[type.small, { color: colors.muted }]}>{d.support} supporting statement(s)</Text>
               {d.evidence.slice(0, 3).map(e => <View key={e.text}><Text style={[type.small, { color: colors.fg }]}>• {e.text}</Text><Sources items={e.sources} /></View>)}
-              <PrimaryButton label={busy === `treat:${d.disease}` ? 'Working…' : 'Review treatment references'} disabled={!!busy || asking} style={{ marginTop: 6 }}
+              <PrimaryButton label={busy === `treat:${d.disease}` ? 'Working…' : 'Treatment for this'} disabled={!!busy || asking} style={{ marginTop: 6 }}
                 onPress={() => { setDiagnosis(d.disease); run(`treat:${d.disease}`, () => planTreatment(auth(), theCase(), d.disease), setTreat); }} />
             </View>
           ))}
@@ -291,6 +300,13 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
             </View>
           </View>
         ))}
+        {chat[chat.length - 1]?.a?.review_requested && !diagnosis && !!diff?.supported.length && (
+          <View style={{ gap: 8 }}>
+            <Text style={type.small}>Choose a condition to review its medicines and sources</Text>
+            {diff.supported.map(d => <GhostButton key={d.disease} label={d.disease}
+              onPress={() => { if (busy || asking) return; setDiagnosis(d.disease); run('treat:' + d.disease, () => planTreatment(auth(), theCase(), d.disease), setTreat); }} />)}
+          </View>
+        )}
         <Field label="Your question" maxLength={1000} value={question} onChangeText={setQuestion} multiline placeholder="Type your question about this patient" />
         <PrimaryButton label={asking ? 'Thinking…' : 'Ask'} disabled={!!busy || asking || question.trim().length < 2} onPress={sendQuestion} />
       </Card>
@@ -300,7 +316,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
         <Text style={[type.h3, { color: colors.ink }]}>3. Medicine and treatment review</Text>
         <Field label="Working diagnosis for reference lookup" maxLength={200} value={diagnosis} onChangeText={v => { resetReview(); setDiagnosis(v); }} />
         <Text style={type.small}>Verify the diagnosis, allergies and active ingredients. These references do not check every interaction or determine a prescription.</Text>
-        {((!!diagnosis || chat.some(t => t.a?.review_requested)) && (!treat || !!treat.missing_info.length)) && patientFields}
+        {!!diagnosis && (!treat || !!treat.missing_info.length) && patientFields}
         <PrimaryButton label="Review treatment and medicines" disabled={!!busy || asking || diagnosis.trim().length < 2}
           onPress={() => run('treat:manual', () => planTreatment(auth(), theCase(), diagnosis.trim()), setTreat)} />
       </Card>
@@ -314,7 +330,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
           {treat.referral.map(r => <View key={r.text} style={s.item}><Text style={[type.small, { color: colors.fg }]}>{r.text}</Text><Sources items={r.sources} /></View>)}
           {!!treat.cautions?.length && <Text style={[type.label, { color: colors.sos }]}>Cautions for this patient</Text>}
           {treat.cautions?.map(c => <View key={c.text} style={s.item}><Text style={[type.small, { color: colors.sos }]}>{c.text}</Text><Sources items={c.sources} /></View>)}
-          {!!treat.medicines.length && <Text style={[type.label, { color: colors.muted }]}>Medicines (doses quoted from the official label)</Text>}
+          {!!treat.medicines.length && <Text style={[type.label, { color: colors.muted }]}>Medicine references for clinician review</Text>}
           {treat.medicines.map(m => (
             <View key={m.label.medicine} style={s.item}>
               <Text style={[type.body, { color: colors.ink, fontFamily: fonts.medium }]}>{m.label.medicine}</Text>
@@ -338,7 +354,16 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
               )}
             </View>
           ))}
-          {!treat.medicines.length && !treat.missing_info.length && <Text style={[type.small, { color: colors.muted }]}>{treat.note ?? 'No specific medicine passed the reference checks for this diagnosis.'}</Text>}
+          {!!treat.note && !treat.missing_info.length && <Text style={type.small}>{treat.note}</Text>}
+          {!!treat.reading?.length && !treat.plan.length && <Sources items={treat.reading} />}
+          {!!treat.label_links?.length && <>
+            <Text style={type.label}>Drug labels mentioned in the chapter</Text>
+            <Text style={type.small}>Reference links only. Patient suitability and interactions have not been assessed.</Text>
+            {treat.label_links.map(link => <Pressable key={link.name} accessibilityRole="link" onPress={() => Linking.openURL(link.url)}>
+              <Text style={[type.body, { color: colors.accent }]}>{link.name} - DailyMed</Text>
+            </Pressable>)}
+          </>}
+          {!treat.medicines.length && !treat.note && !treat.missing_info.length && <Text style={type.small}>No specific medicine passed the reference checks for this diagnosis.</Text>}
           {treat.dropped > 0 && <Text style={[type.small, { color: colors.muted }]}>{treat.dropped} statement(s) were removed because the library did not support them.</Text>}
         </Card>
       )}

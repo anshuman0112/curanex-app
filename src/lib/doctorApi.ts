@@ -18,6 +18,8 @@ export type LabelCard = {
   sections?: { section: string; text: string }[];
 };
 export type TreatReply = {
+  label_links?: { name: string; url: string; sources: Source[] }[];
+  reading?: Source[];
   disease: string; emergency: string | null; missing_info: string[]; dropped: number; note?: string;
   plan: { text: string; sources: Source[] }[]; referral: { text: string; sources: Source[] }[];
   medicines: { why: string; sources: Source[]; label: LabelCard }[];
