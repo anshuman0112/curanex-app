@@ -11,4 +11,4 @@ COPY workers/tabular workers/tabular
 RUN useradd --create-home curanex
 USER curanex
 EXPOSE 8000
-CMD ["uvicorn", "workers.common.server:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn workers.common.server:app --host 0.0.0.0 --port ${PORT:-8000}"]

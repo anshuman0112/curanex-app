@@ -15,15 +15,7 @@
     "api": {
       "root": "backend",
       "runtime": "container",
-      "entrypoint": "Dockerfile",
-      "command": [
-        "uvicorn",
-        "vercel_api:app",
-        "--port",
-        "80",
-        "--host",
-        "0.0.0.0"
-      ],
+      "entrypoint": "Dockerfile.vercel",
       "bindings": [
         {
           "type": "service",
@@ -48,32 +40,17 @@
     "tabular": {
       "root": "backend",
       "runtime": "container",
-      "entrypoint": "workers/tabular/Dockerfile",
-      "command": [
-        "sh",
-        "-c",
-        "export WORKER_PRELOAD=false MAX_LOADED_MODELS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; exec uvicorn workers.common.server:app --port 80 --host 0.0.0.0"
-      ]
+      "entrypoint": "workers/tabular/Dockerfile"
     },
     "torch": {
       "root": "backend",
       "runtime": "container",
-      "entrypoint": "workers/torch/Dockerfile",
-      "command": [
-        "sh",
-        "-c",
-        "export WORKER_PRELOAD=false MAX_LOADED_MODELS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; exec uvicorn workers.common.server:app --port 80 --host 0.0.0.0"
-      ]
+      "entrypoint": "workers/torch/Dockerfile"
     },
     "tf": {
       "root": "backend",
       "runtime": "container",
-      "entrypoint": "workers/tf/Dockerfile.vercel",
-      "command": [
-        "sh",
-        "-c",
-        "export WORKER_PRELOAD=false MAX_LOADED_MODELS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; exec uvicorn workers.common.server:app --port 80 --host 0.0.0.0"
-      ]
+      "entrypoint": "workers/tf/Dockerfile.vercel"
     }
   },
   "rewrites": [

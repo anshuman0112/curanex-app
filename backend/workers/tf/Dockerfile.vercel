@@ -8,4 +8,4 @@ COPY workers/tf workers/tf
 RUN useradd --create-home curanex
 USER curanex
 EXPOSE 80
-CMD ["uvicorn", "workers.common.server:app", "--host", "0.0.0.0", "--port", "80"]
+CMD ["sh", "-c", "exec uvicorn workers.common.server:app --host 0.0.0.0 --port ${PORT:-80}"]

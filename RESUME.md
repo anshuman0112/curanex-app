@@ -9,7 +9,10 @@
 - [x] Added account-owned session uploads backed by private storage and the Postgres retry queue. Five focused cloud and screening tests passed locally.
 - [ ] Check the new Vercel build and test signed-in chat, tabular screening, image screening, watch sync, account separation and retrieval after a cold start. Do not promote the branch until the active model artifacts and hosted checks are complete.
 - [x] Vercel built and deployed all four containers in the initial preview. The first HTTP health check failed with a missing knowledge package. Included the package in the next image and committed private model artifact retrieval with checksum validation.
-- [ ] Confirm runtime health on the fixed preview, verify all private artifacts and test worker capacity, payload sizes and watch-state consistency. No full hosted release has been verified.
+- [x] Fixed the missing knowledge package and pushed commit 0d8d796. All five model files are in the private curanex-vercel-models bucket. Verified authenticated reads. The worker verifies size and SHA-256 before using each downloaded file.
+- [x] Ran the local regression suite on the Vercel worktree. 181 passed, one skipped. The mounted /api/health endpoint returned HTTP 200 locally.
+- [ ] The published preview at https://curanex-28402fzt1-anshuman01.vercel.app failed live health with HTTP 500 because the container listened on 8000 and Vercel expected 80. Verify the subsequent branch build after the Docker CMD fix. The buffered smoke test is in %TEMP%\curanex-vercel-tools\live_smoke.py. It uses synthetic accounts and public benchmark images. Check health, auth, watch sync, account isolation and both image models. Inspect runtime logs on any 5xx.
+- [ ] Verify production readiness and configure production-only credentials and storage before moving the public domain. Browser preview authentication is enabled. The CLI created an automation bypass for testing, which can be removed after the tests. No hosted full release has been verified.
 
 ## Vercel + Supabase migration
 
