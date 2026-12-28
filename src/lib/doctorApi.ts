@@ -18,6 +18,7 @@ export type LabelCard = {
   sections?: { section: string; text: string }[];
 };
 export type TreatReply = {
+  evaluation?: TestsReply;
   label_links?: { name: string; url: string; sources: Source[] }[];
   reading?: Source[];
   disease: string; emergency: string | null; missing_info: string[]; dropped: number; note?: string;
@@ -43,7 +44,8 @@ async function call<T>(path: string, auth: DoctorAuth, body: unknown): Promise<T
 
 export const suggestTests = (a: DoctorAuth, c: Case) => call<TestsReply>('/doctor/tests', a, c);
 export const findDiseases = (a: DoctorAuth, c: Case) => call<DiffReply>('/doctor/differential', a, c);
-export const planTreatment = (a: DoctorAuth, c: Case, disease: string) => call<TreatReply>('/doctor/treatment', a, { case: c, disease });
+export const listTopics = (a: DoctorAuth) => call<string[]>('/doctor/topics', a, {});
+export const planTreatment = (a: DoctorAuth, c: Case | null, disease: string) => call<TreatReply>('/doctor/treatment', a, { case: c, disease });
 
 export type ChatTurn = { role: 'doctor' | 'ai'; text: string };
 export type AskReply = { review_requested?: boolean; review?: TreatReply; reading?: Source[]; emergency: string | null; answer: { text: string; sources: Source[] }[]; general: string[]; dropped: number; note?: string };

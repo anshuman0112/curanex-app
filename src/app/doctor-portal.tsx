@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import { ArrowL } from '../components/icons';
 import { Card, Chip, Disclaimer, Eyebrow, Field, GhostButton, PrimaryButton, Screen } from '../components/ui';
 import { api, RecordCase, useSession } from '../lib/accounts';
-import { askAI, AskReply, Case, ChatTurn, DiffReply, DoctorAuth, findDiseases, checkPin, Patient, planTreatment, Source, suggestTests, TestsReply, TreatReply } from '../lib/doctorApi';
+import { askAI, listTopics, AskReply, Case, ChatTurn, DiffReply, DoctorAuth, findDiseases, checkPin, Patient, planTreatment, Source, suggestTests, TestsReply, TreatReply } from '../lib/doctorApi';
 import { colors, fonts, type } from '../theme';
 
 const YN = ['Yes', 'No'] as const;
@@ -72,6 +72,10 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
     ...(meds.trim() ? { current_medicines: meds.trim().toLowerCase() === 'none' ? [] : list(meds) } : {}),
   });
   const [diagnosis, setDiagnosis] = useState('');
+  const [topics, setTopics] = useState<string[]>([]);
+  const [topicError, setTopicError] = useState('');
+  const query = diagnosis.trim().toLowerCase();
+  const matches = query.length < 2 ? [] : topics.filter(t => t.toLowerCase().includes(query)).slice(0, 6);
   const revision = useRef(0);
   function resetReview() {
     revision.current++;
@@ -96,7 +100,11 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
     setChecking(true); setPinMsg('');
     try {
       const valid = await checkPin(key.trim());
-      if (valid) setKey(key.trim());
+      if (valid) {
+        setKey(key.trim()); setTopicError('');
+        listTopics(approved ? { token: session.token } : { key: key.trim() }).then(setTopics)
+          .catch(() => setTopicError('Suggestions unavailable. You can still enter a chapter name.'));
+      }
       setPinOk(valid);
       if (!valid) setPinMsg('Wrong PIN.');
     } catch (e) {
@@ -140,6 +148,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
       if (version !== revision.current) return;
       if (a.review_requested) {
         setTreat(a.review); setOpen(undefined);
+        if (a.review) setDiagnosis(a.review.disease);
         if (!a.review && !diff?.supported.length) {
           const matches = await findDiseases(auth(), theCase());
           if (version !== revision.current) return;
@@ -154,7 +163,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
 
   async function run<T>(step: string, f: () => Promise<T>, set: (v: T) => void) {
     if (!canUse) { setError('Enter the doctor PIN first.'); return; }
-    if (symptoms.trim().length < 3) { setError('Describe the symptoms first.'); return; }
+    if (symptoms.trim().length < 3 && step !== 'treat:manual') { setError('Describe the symptoms first.'); return; }
     const version = revision.current;
     if (step.startsWith('treat:')) setTreat(undefined);
     if (step === 'tests') setTests(undefined);
@@ -313,18 +322,34 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
       {busy.startsWith('treat:') && <View style={{ marginTop: 10 }}><Status busy error="" /></View>}
       {error && !busy && (diff || tests) ? <View style={{ marginTop: 10 }}><Status busy={false} error={error} /></View> : null}
       <Card style={{ marginTop: 12, gap: 10 }}>
-        <Text style={[type.h3, { color: colors.ink }]}>3. Medicine and treatment review</Text>
+        <Text style={[type.h3, { color: colors.ink }]}>3. Tests and treatment by condition</Text>
         <Field label="Working diagnosis for reference lookup" maxLength={200} value={diagnosis} onChangeText={v => { resetReview(); setDiagnosis(v); }} />
-        <Text style={type.small}>Verify the diagnosis, allergies and active ingredients. These references do not check every interaction or determine a prescription.</Text>
-        {!!diagnosis && (!treat || !!treat.missing_info.length) && patientFields}
-        <PrimaryButton label="Review treatment and medicines" disabled={!!busy || asking || diagnosis.trim().length < 2}
-          onPress={() => run('treat:manual', () => planTreatment(auth(), theCase(), diagnosis.trim()), setTreat)} />
+        {!!topicError && <Text style={type.small}>{topicError}</Text>}
+        {matches.length > 0 && matches[0].toLowerCase() !== query && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {matches.map(t => <Chip key={t} label={t} active={false} onPress={() => { resetReview(); setDiagnosis(t); }} />)}
+        </View>}
+        <Text style={type.small}>{symptoms.trim().length < 3
+          ? 'Browse references without a patient. Add symptoms and safety details above for medicine review.'
+          : 'Verify the diagnosis, allergies and active ingredients. These references do not check every interaction or determine a prescription.'}</Text>
+        {symptoms.trim().length >= 3 && !!diagnosis && (!treat || !!treat.missing_info.length) && patientFields}
+        <PrimaryButton label={busy === 'treat:manual' ? 'Checking references...' : 'Review tests and medicines'} disabled={!!busy || asking || diagnosis.trim().length < 2}
+          onPress={() => run('treat:manual', () => planTreatment(auth(), symptoms.trim().length >= 3 ? theCase() : null, diagnosis.trim()), setTreat)} />
       </Card>
       {treat && (
         <Card style={{ marginTop: 12, gap: 10 }}>
-          <Text style={[type.h3, { color: colors.ink }]}>Treatment references for {treat.disease}</Text>
+          <Text style={[type.h3, { color: colors.ink }]}>Clinical references for {treat.disease}</Text>
+          {treat.evaluation && <>
+            <Text style={type.label}>Tests and evaluation</Text>
+            <Text style={type.small}>{treat.evaluation.note}</Text>
+            {treat.evaluation.conditional_tests?.map(item => <View key={item.why} style={s.item}>
+              <Text style={[type.body, { color: colors.fg }]}>{item.why}</Text>
+              <Sources items={item.sources} />
+            </View>)}
+            {!!treat.evaluation.reading?.length && <Sources items={treat.evaluation.reading} />}
+            <Text style={type.label}>Treatment and medicines</Text>
+          </>}
           {!!treat.emergency && <Banner tone="sos" text={treat.emergency} />}
-          {!!treat.missing_info.length && <Banner tone="warn" text={`Add these patient details first: ${treat.missing_info.map(k => k === 'weight_kg' ? 'weight (kg)' : k.replace(/_/g, ' ')).join(', ')}`} />}
+          {!!treat.missing_info.length && symptoms.trim().length >= 3 && <Banner tone="warn" text={`Add these patient details first: ${treat.missing_info.map(k => k === 'weight_kg' ? 'weight (kg)' : k.replace(/_/g, ' ')).join(', ')}`} />}
           {treat.plan.map(p => <View key={p.text} style={s.item}><Text style={[type.small, { color: colors.fg }]}>{p.text}</Text><Sources items={p.sources} /></View>)}
           {!!treat.referral.length && <Text style={[type.label, { color: colors.muted }]}>Surgery or specialist</Text>}
           {treat.referral.map(r => <View key={r.text} style={s.item}><Text style={[type.small, { color: colors.fg }]}>{r.text}</Text><Sources items={r.sources} /></View>)}
@@ -354,7 +379,7 @@ function DoctorWorkspace({ session }: { session: ReturnType<typeof useSession> }
               )}
             </View>
           ))}
-          {!!treat.note && !treat.missing_info.length && <Text style={type.small}>{treat.note}</Text>}
+          {!!treat.note && <Text style={type.small}>{treat.note}</Text>}
           {!!treat.reading?.length && !treat.plan.length && <Sources items={treat.reading} />}
           {!!treat.label_links?.length && <>
             <Text style={type.label}>Drug labels mentioned in the chapter</Text>

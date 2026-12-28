@@ -115,7 +115,7 @@ class Case(BaseModel):
 
 
 class TreatmentRequest(BaseModel):
-    case: Case
+    case: Case | None = None
     disease: str = Field(min_length=2, max_length=200)
 
 
@@ -148,6 +148,11 @@ def check(who: dict = Depends(doctor_access)) -> dict:
     return {"ok": True}
 
 
+@router.post("/topics")
+def topics(who: dict = Depends(doctor_access)) -> list[str]:
+    return list(answer.clinical_titles().values())
+
+
 @router.post("/tests")
 def tests(case: Case, who: dict = Depends(doctor_access)) -> dict:
     _audit(who, "doctor:ask:tests")
@@ -163,7 +168,7 @@ def differential(case: Case, who: dict = Depends(doctor_access)) -> dict:
 @router.post("/treatment")
 def treatment(req: TreatmentRequest, who: dict = Depends(doctor_access)) -> dict:
     _audit(who, "doctor:ask:treatment")
-    return answer.treatment(_case(req.case), req.disease)
+    return answer.treatment(_case(req.case) if req.case else {}, req.disease)
 
 
 @router.post("/medicine")

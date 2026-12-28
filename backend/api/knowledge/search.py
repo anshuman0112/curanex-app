@@ -141,3 +141,18 @@ def label_names() -> tuple[str, ...]:
         ) if row[0] and len(row[0]) > 3)
     finally:
         con.close()
+
+
+@lru_cache(maxsize=1)
+def clinical_titles() -> dict[str, str]:
+    """Public chapter titles with evaluation or management coverage."""
+    if os.getenv("HOSTED_DOCTOR_LIBRARY") != "1" and not DB.exists():
+        return {}
+    con = _connect()
+    try:
+        rows = con.execute("""SELECT DISTINCT title FROM chunks WHERE source='StatPearls'
+                              AND section IN ('Evaluation','Treatment / Management')
+                              ORDER BY length(title), title""")
+        return {r["title"].casefold(): r["title"] for r in rows}
+    finally:
+        con.close()

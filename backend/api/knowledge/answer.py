@@ -15,8 +15,8 @@ from functools import lru_cache
 from api.knowledge.drugs import medicine_card
 from api.knowledge.guard import clean, deidentify, no_dose, safe_case
 from api.knowledge.llm import ask_json
-from api.knowledge.search import search, chapters, label_names
-from api.knowledge.references import chapter, matching_chapters, positive_findings, sentences, topics
+from api.knowledge.search import search, chapters, label_names, clinical_titles
+from api.knowledge.references import chapter, matching_chapters, positive_findings, sentences, topics, evaluation_lines, requested_topic
 from api.knowledge.verify import _words, keep_supported, normalise
 from api.safety.rules import red_flag
 
@@ -293,17 +293,38 @@ def differential(case: dict) -> dict:
     return out
 
 
+def condition_tests(disease: str) -> dict:
+    title = chapter(disease)
+    hits = chapters([title], "Evaluation")
+    refs = _passages(hits)
+    tests = [{"test": title + " evaluation", "why": line, "sources": _cite(refs, [hit["id"]])}
+             for hit, line in evaluation_lines(hits)]
+    return {"stage": "tests", "emergency": None, "missing_info": [], "tests": [], "dropped": 0,
+            "conditional_tests": tests, "reading": _cite(refs, list(refs)[:1]) if not tests else [],
+            "note": ("Reference excerpts for clinician review. Confirm the indication before ordering tests." if tests else
+                     "Review the evaluation chapter directly." if hits else
+                     "No exact evaluation chapter. Choose a matching condition from the library.")}
+
+
 def treatment(case: dict, disease: str) -> dict:
     case = safe_case(case)
     out = {"stage": "treatment", "disease": disease, "emergency": _emergency(case), "missing_info": missing_info(case, "treatment"),
            "plan": [], "medicines": [], "cautions": [], "referral": [], "dropped": 0}
-    if out["missing_info"]:
-        return out | {"note": "Please give the missing patient details first; medicine advice depends on them."}
     if out["emergency"]:
         return out | {"note": "Prioritize emergency assessment before reviewing medicines."}
     disease = deidentify(clean(disease, 200))
-    disease = {"ckd": "chronic kidney disease", "cap": "community acquired pneumonia"}.get(disease.lower(), disease)
-    exact = chapters([chapter(disease)], "Treatment / Management")
+    disease = chapter(disease)
+    out["disease"] = disease
+    out["evaluation"] = condition_tests(disease)
+    exact = chapters([disease], "Treatment / Management")
+    if exact:
+        out["reading"] = _cite(_passages(exact), [exact[0]["id"]])
+    if not exact and (clinical_titles() or not case.get("symptoms")):
+        return out | {"missing_info": [], "note": "No exact treatment chapter. Choose the specific condition from the library before reviewing medicines."}
+    if not case.get("symptoms"):
+        return out | {"note": "Open the treatment chapter below. For medicine review add symptoms and verified patient details."}
+    if out["missing_info"]:
+        return out | {"note": "Complete the safety details for medicine review."}
     hits = exact or search(f"{disease} treatment management first-line therapy", k=20, sources=("StatPearls",))
     hits.sort(key=lambda h: h["section"] != "Treatment / Management")
     terms = _words(disease.split("(")[0]) - {"acute", "chronic", "disease", "infection", "syndrome"}
@@ -396,8 +417,13 @@ def ask(case: dict, question: str, history: list[dict] | None = None, working_di
     out["emergency"] = out["emergency"] or red_flag(question)
     if out["emergency"]:
         return out | {"note": "Prioritize emergency assessment."}
-    if (re.search(r"\b(?:suggest|recommend|reccomend|prescribe|give|which|what|advise|start|choose)\b", question, re.I)
-            and re.search(r"\b(?:medicines?|medications?|meds?|drugs?|antibiotics?|tablets?|syrup|treatment)\b", question, re.I)):
+    medicine = re.search(r"\b(?:medicines?|medications?|meds?|drugs?|antibiotics?|tablets?|syrup|treatment)\b", question, re.I)
+    tests = re.search(r"\b(?:tests?|investigations?|workup)\b", question, re.I)
+    topic = requested_topic(question) if medicine or tests else None
+    if topic:
+        working_diagnosis = topic
+    if medicine and (topic or tests or re.search(r"\b(?:suggest|recommend|reccomend|prescribe|give|which|what|advise|start|choose)\b", question, re.I)
+                     or question.lower().strip(" ?.!") == medicine.group().lower()):
         out["review_requested"] = True
         if not working_diagnosis or len(working_diagnosis.strip()) < 2:
             out["note"] = "Select a working diagnosis for treatment review. Confirm allergies and the active ingredients of current medicines."
@@ -410,8 +436,9 @@ def ask(case: dict, question: str, history: list[dict] | None = None, working_di
             return out
         review = treatment(case, working_diagnosis.strip())
         return out | {"review": review, "note": "See the treatment review below for " + review["disease"] + "."}
-    if re.search(r"\b(?:suggest|recommend|which|what|order)\b.*\b(?:tests?|investigations?)\b", question, re.I):
-        result = suggest_tests(case)
+    if tests:
+        result = condition_tests(working_diagnosis) if working_diagnosis else suggest_tests(case)
+        out["reading"] = result.get("reading", [])
         out["answer"] = [{"text": t["test"] + " - " + t["why"], "sources": t["sources"]}
                          for t in result["tests"] + result.get("conditional_tests", [])]
         out["note"] = result.get("note")

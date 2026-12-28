@@ -242,3 +242,33 @@ def test_reference_mode_doctor_workflow(client, key):
         assert review["plan"][0]["text"] == management["text"]
         case["patient"]["allergies"] = ["dextromethorphan"]
         assert not client.post("/doctor/ask", json=req, headers=key).json()["review"]["medicines"]
+
+
+def test_condition_catalog_and_standalone_review(client, key):
+    title = "Dengue Fever"
+    evaluation = PASSAGES[0] | {"title": title, "text": "The diagnosis requires appropriate laboratory testing."}
+    management = evaluation | {"id": "t1", "section": "Treatment / Management"}
+    with patch("api.knowledge.answer.clinical_titles", return_value={"dengue fever": title}), \
+            patch("api.knowledge.answer.chapters", side_effect=[[evaluation], [management]]), \
+            patch("api.knowledge.answer.ask_json") as generate:
+        assert client.post("/doctor/topics", headers=key).json() == [title]
+        result = client.post("/doctor/treatment", json={"disease": "dengue"}, headers=key).json()
+        assert result["evaluation"]["conditional_tests"][0]["why"] == evaluation["text"]
+        assert result["reading"][0]["section"] == "Treatment / Management"
+        assert result["medicines"] == []
+        generate.assert_not_called()
+
+
+def test_explicit_chat_topic_beats_old_diagnosis_and_never_guesses(client, key):
+    with patch("api.knowledge.answer.clinical_titles", return_value={"influenza": "Influenza"}), \
+            patch("api.knowledge.answer.chapters", return_value=[]) as lookup, \
+            patch("api.knowledge.answer.ask_json") as generate:
+        req = {"case": CASE, "question": "suggest tests and medicines for Unknown XYZ?", "working_diagnosis": "Influenza"}
+        review = client.post("/doctor/ask", json=req, headers=key).json()["review"]
+        assert review["disease"] == "Unknown XYZ"
+        assert not review["medicines"] and not review["evaluation"]["conditional_tests"]
+        assert "exact treatment" in review["note"]
+        req["question"] = "dengue tests?"
+        client.post("/doctor/ask", json=req, headers=key)
+        lookup.assert_called_with(["Dengue Fever"], "Evaluation")
+        generate.assert_not_called()

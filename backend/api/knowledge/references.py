@@ -2,7 +2,7 @@
 import re
 
 from api.knowledge.guard import DOSE
-from api.knowledge.search import chapters
+from api.knowledge.search import chapters, clinical_titles
 from api.knowledge.verify import _words
 
 # Search terms for common reference chapters. Each displayed finding must also
@@ -21,7 +21,10 @@ TOPICS = [
     (r"\b(?:malaria|malarial)\b", "Malaria"),
     (r"\bdengue\b", "Dengue Fever"),
 ]
-ALIASES = {"iron deficiency anemia": "Iron Deficiency and Microcytic Hypochromic Anemia",
+ALIASES = {"ckd": "Chronic Kidney Disease", "hiv": "HIV and AIDS", "aids": "HIV and AIDS",
+           "dengue": "Dengue Fever", "typhoid": "Typhoid Fever", "heart attack": "Myocardial Infarction",
+           "t2dm": "Type 2 Diabetes", "t1dm": "Type 1 Diabetes",
+           "iron deficiency anemia": "Iron Deficiency and Microcytic Hypochromic Anemia",
            "atypical pneumonia": "Atypical Bacterial Pneumonia", "cap": "Community-Acquired Pneumonia",
            "community acquired pneumonia": "Community-Acquired Pneumonia", "type 2 diabetes mellitus": "Type 2 Diabetes",
            "flu": "Influenza"}
@@ -29,7 +32,10 @@ GENERIC = set("day week high low degree history little mild severe pain report n
 
 
 def chapter(name):
-    name = name.split("(")[0].strip()
+    name = name.strip()
+    if name.casefold() in clinical_titles():
+        return clinical_titles()[name.casefold()]
+    name = re.split(r"\s*\(e\.g\.", name, flags=re.I)[0].strip()
     return ALIASES.get(name.lower(), name)
 
 
@@ -59,3 +65,34 @@ def matching_chapters(names, findings):
         if choices:
             _, hit, line = max(choices, key=lambda item: item[0])
             yield hit, line
+
+
+TEST_WORDS = re.compile(r"\b(?:test(?:ing|s)?|diagnos\w*|assay\w*|pcr|imaging|biopsy|ultrasound|radiograph\w*|x-ray|mri|ct|culture\w*|serolog\w*|microscopy|laboratory|urinalysis|glucose|hba1c|blood count|spirometry|saturation|ecg|ekg|antibod\w*|antigen\w*)\b", re.I)
+
+
+def evaluation_lines(hits):
+    """Prefer specific testing language, retaining negative recommendations."""
+    options = []
+    for hit in hits:
+        for line in sentences(hit):
+            matches = TEST_WORDS.findall(line)
+            if matches:
+                options.append((len(set(matches)), hit, line))
+    options.sort(key=lambda row: -row[0])
+    return [(hit, line) for _, hit, line in options[:2]]
+
+
+def requested_topic(question):
+    # A new explicit topic must never inherit the previous working diagnosis.
+    match = re.search(r"\b(?:for|in)\s+(.+?)\s*[?.!]*$", question, re.I)
+    if not match:
+        prefix = re.match(r"^(.+?)\s+(?:tests?|medicines?|medications?|treatment|investigations?)\b", question, re.I)
+        if prefix:
+            name = re.sub(r"^(?:suggest|recommend|which|what|give|please)\s+", "", prefix[1], flags=re.I)
+            if name.casefold() in clinical_titles() or name.lower() in ALIASES:
+                return name
+        return None
+    text = re.sub(r"^(?:a |an |the )?(?:patient with |case of )?", "", match[1], flags=re.I).strip()
+    if text.lower() in {"this", "this case", "this patient", "patient", "me", "him", "her", "them"}:
+        return None
+    return text[:200]
