@@ -3,7 +3,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from api import cloud
 from api.core.config import get_settings
 from api.core.logging import access_log, setup_logging
 from api.orchestrator.retriever import start_warm_up
@@ -13,7 +15,12 @@ from api.routers import admin, alerts, auth, chat, doctor, gym, health, models, 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     start_warm_up()
-    yield
+    stop = cloud.start_sync() if cloud.enabled() else None
+    try:
+        yield
+    finally:
+        if stop:
+            stop.set()
 
 
 def create_app() -> FastAPI:
@@ -24,6 +31,11 @@ def create_app() -> FastAPI:
     app.middleware("http")(access_log)
     for r in (health, chat, uploads, models, voice, alerts, doctor, auth, admin, records, mydata, nutrition, wearables, gym):
         app.include_router(r.router)
+
+    @app.exception_handler(cloud.StorageUnavailable)
+    async def storage_unavailable(_request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
     return app
 
 

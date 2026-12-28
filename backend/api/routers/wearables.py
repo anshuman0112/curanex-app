@@ -7,8 +7,8 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from api import cloud, wearables
-from api.core.logging import log
 from api.auth.deps import optional_user
+from api.core.logging import log
 
 router = APIRouter(tags=["wearables"])
 MAX_BYTES = 1024 * 1024 * 1024  # Health exports with years of data are big; the file is streamed, never loaded whole
@@ -38,7 +38,7 @@ async def apple_health(file: UploadFile = File(...), user: dict | None = Depends
     if not parsed["days"]:
         raise HTTPException(status_code=415, detail="No steps, heart rate, sleep or oxygen data found in the last 30 days of this export. "
                                                     "Check that your watch app shares data with Apple Health.")
-    return _reply(user, parsed, "Apple Health export")
+    return await run_in_threadpool(_reply, user, parsed, "Apple Health export")
 
 
 @router.post("/v1/wearables/sync")
@@ -107,10 +107,8 @@ def _restore(user_id: int) -> None:
     """After a server restart the in-memory readings are empty: reload the user's latest saved record from their cloud folder."""
     if user_id in LIVE:
         return
-    try:
-        rows = cloud.rows("vitals", user_id, 1)
-    except Exception:
-        rows = []
+    queued = cloud.latest_pending("vitals", user_id)
+    rows = [queued] if queued else cloud.rows("vitals", user_id, 1)
     if rows:
         rec = rows[0]
         days = {d["date"]: dict(d) for d in (rec.get("days") or []) if isinstance(d, dict) and d.get("date")}
@@ -169,7 +167,7 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
         raise HTTPException(status_code=422, detail=f"No usable readings. Fields received: {seen or 'none (the JSON body had only the key)'}. "
                                                     "Needed: heart_rate, spo2 and/or steps, each filled with the Health value (not empty).")
     today = date.today().isoformat()
-    _restore(user["id"])
+    await run_in_threadpool(_restore, user["id"])
     with _live_lock:
         st = LIVE.setdefault(user["id"], {"days": {}, "hr": {}, "spo2": {}, "live": {}})
         row = st["days"].setdefault(today, {"date": today})
@@ -195,8 +193,9 @@ async def live(body: dict[str, Any], x_curanex_key: str | None = Header(default=
         st["live"] = {**st["live"], **got, **extra, "at": time.time()}
         days = [st["days"][d] for d in sorted(st["days"])][-30:]
         live_now = dict(st["live"])
-    cloud.save("vitals", {"user_id": user["id"], "user_email": user["email"], "via": "iPhone Shortcut (live)", "sources": ["Nothing X via Apple Health"],
-                          "days": days, "live": live_now})
+    snapshot = {"user_id": user["id"], "user_email": user["email"], "via": "iPhone Shortcut (live)", "sources": ["Nothing X via Apple Health"],
+                "days": days, "live": live_now}
+    await run_in_threadpool(cloud.save, "vitals", snapshot)
     return {"ok": True, "saved": sorted(got), "live": live_now, "alerts": wearables.alerts(days)}
 
 

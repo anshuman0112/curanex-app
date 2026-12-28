@@ -9,7 +9,7 @@ COPY main.py pyproject.toml ./
 COPY api api
 COPY registry registry
 COPY tests tests
-RUN useradd --create-home curanex && mkdir -p /data/uploads && chown curanex /data/uploads
+RUN useradd --create-home curanex && mkdir -p /data/uploads /data/accounts && chown curanex /data/uploads /data/accounts
 USER curanex
 ENV UPLOADS_DIR=/data/uploads
 EXPOSE 8000

@@ -9,12 +9,14 @@ services:
       - path: .env
         required: false
     environment:
+      CURANEX_DB: /data/accounts/accounts.db
       REDIS_URL: redis://redis:6379/0
       WORKER_TABULAR_URL: http://worker-tabular:8000
       WORKER_TORCH_URL: http://worker-torch:8000
       WORKER_TF_URL: http://worker-tf:8000
     volumes:
       - uploads:/data/uploads
+      - accounts:/data/accounts
     depends_on: [redis, worker-tabular, worker-torch, worker-tf]
 
   worker-tabular:
@@ -34,4 +36,5 @@ services:
     ports: ["6379:6379"]
 
 volumes:
+  accounts:
   uploads:

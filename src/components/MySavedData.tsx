@@ -6,7 +6,7 @@ import { colors, fonts, type } from '../theme';
 import { Card, Chip } from './ui';
 
 type Row = Record<string, unknown> & { id: number; created_at: string };
-type Data = { cloud: boolean; chats: Row[]; uploads: Row[]; reports: Row[]; model_results: Row[]; cases: Row[]; doctor_plans: Row[]; vitals: Row[]; meals: Row[] };
+type Data = { cloud: boolean; pending?: number; chats: Row[]; uploads: Row[]; reports: Row[]; model_results: Row[]; cases: Row[]; doctor_plans: Row[]; vitals: Row[]; meals: Row[] };
 const TABS = [['chats', 'Chats'], ['uploads', 'Uploads'], ['reports', 'Reports'], ['model_results', 'Check results'], ['meals', 'Meals'], ['vitals', 'Watch data'], ['doctor_plans', 'Doctor plans']] as const;
 const when = (s: string) => new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const str = (v: unknown) => (v == null ? '' : String(v));
@@ -17,6 +17,7 @@ export function MySavedData({ token }: { token: string }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('chats');
   const load = useCallback(async () => {
     setError('');
+    setData(null);
     try { setData(await api<Data>('/me/data', token)); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load your saved data.'); }
   }, [token]);
   useEffect(() => { load(); }, [load]);
@@ -28,9 +29,14 @@ export function MySavedData({ token }: { token: string }) {
         <Text style={[type.h3, { color: colors.ink }]}>My saved data</Text>
         <Pressable onPress={load}><Text style={[type.small, { color: colors.accent }]}>Refresh</Text></Pressable>
       </View>
-      <Text style={[type.small, { color: colors.muted }]}>While you are logged in, your AI Doctor chats, uploads, reports and check results are saved privately to your account.</Text>
+      <Text style={[type.small, { color: colors.muted }]}>Only confirmed cloud records appear here. Refresh to check for new items.</Text>
       {!data && !error && <ActivityIndicator color={colors.accent} />}
       {!!error && <Text style={[type.small, { color: colors.sos }]}>{error}</Text>}
+      {!!data?.pending && (
+        <Text style={[type.small, { color: colors.sos }]}>
+          {data.pending} pending. Cloud saving is incomplete. Refresh to check again.
+        </Text>
+      )}
       {data && !data.cloud && <Text style={[type.small, { color: colors.muted }]}>Cloud saving is not switched on for this server.</Text>}
       {data && (
         <>

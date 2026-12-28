@@ -45,16 +45,16 @@ def env_value(name: str, generate: bool = False) -> str:
     return value
 
 
-def _fernet() -> Fernet:
+def records_cipher() -> Fernet:
     return Fernet(env_value("RECORDS_KEY", generate=True).encode())
 
 
 def seal(obj) -> str:
-    return _fernet().encrypt(json.dumps(obj, ensure_ascii=False).encode()).decode()
+    return records_cipher().encrypt(json.dumps(obj, ensure_ascii=False).encode()).decode()
 
 
 def unseal(token: str):
-    return json.loads(_fernet().decrypt(token.encode()))
+    return json.loads(records_cipher().decrypt(token.encode()))
 
 
 def db_path() -> Path:

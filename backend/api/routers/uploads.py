@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
-from api.reports import ReportRejected, find_values, read_report
-from api.scans import ScanRejected, is_scan, scan_to_image
 from api import cloud, vision
 from api.auth.deps import optional_user
+from api.reports import ReportRejected, find_values, read_report
+from api.scans import ScanRejected, is_scan, scan_to_image
 from api.uploads_store import UploadRejected, save_image
 
 router = APIRouter()
@@ -25,7 +25,7 @@ async def upload(file: UploadFile = File(...), user: dict | None = Depends(optio
         image_id = save_image(data)
     except (UploadRejected, ScanRejected) as e:
         raise HTTPException(status_code=415, detail=str(e)) from e
-    _keep_image(user, image_id, data, {})
+    await run_in_threadpool(_keep_image, user, image_id, data, {})
     return {"image_id": image_id, "upload_id": image_id, **info}
 
 
@@ -54,7 +54,7 @@ async def report(file: UploadFile = File(...), user: dict | None = Depends(optio
     except ReportRejected as e:
         raise HTTPException(status_code=415, detail=str(e)) from e
     out = {"text": text, "values": find_values(text)}
-    _keep_report(user, data, out)
+    await run_in_threadpool(_keep_report, user, data, out)
     return out
 
 
@@ -66,7 +66,7 @@ async def identify_upload(file: UploadFile = File(...), user: dict | None = Depe
     data = await file.read()
     if data[:5] == b"%PDF-":
         out = await _as_report(data)
-        _keep_report(user, data, out)
+        await run_in_threadpool(_keep_report, user, data, out)
         return out
     info: dict = {}
     try:
@@ -77,13 +77,13 @@ async def identify_upload(file: UploadFile = File(...), user: dict | None = Depe
         seen = await run_in_threadpool(vision.identify, data)
         if vision.is_document(seen["kind"]) or (seen["kind"] in ("unknown", "other") and seen["has_text"]):
             out = await _as_report(data) | {"kind": seen["kind"]}
-            _keep_report(user, data, out)
+            await run_in_threadpool(_keep_report, user, data, out)
             return out
         image_id = save_image(data)
     except (UploadRejected, ScanRejected) as e:
         raise HTTPException(status_code=415, detail=str(e)) from e
     model_id = vision.route(seen["kind"], seen["body_part"])
-    _keep_image(user, image_id, data, seen, model_id)
+    await run_in_threadpool(_keep_image, user, image_id, data, seen, model_id)
     return {"route": "image", "image_id": image_id, **seen, "model_id": model_id, **info}
 
 
