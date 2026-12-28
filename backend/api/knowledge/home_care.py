@@ -53,12 +53,15 @@ def guide(case, findings, question, condition, select):
     if not (patient.get("kidney_disease") or patient.get("liver_disease") or
             re.search(r"fluid restriction|heart failure|restricted fluids", findings, re.I)):
         tips.append("Sip water regularly, following any fluid limits your doctor gave you.")
-        comfort = ("If your throat feels sore, try warm soup or broth. Cool foods can also feel soothing. "
-                   "If cold drinks irritate your throat, choose a warmer drink instead.")
+        if _FOOD.search(question) or source == _THROAT or re.search(r"\bsore throat\b", symptoms, re.I):
+            comfort = ("If your throat feels sore, try warm soup or broth. Cool foods can also feel soothing. "
+                       "If cold drinks irritate your throat, choose a warmer drink instead.")
     elif _FOOD.search(question):
         return {"answer": [], "note": "Review the patient's diet and fluid restrictions before suggesting foods or drinks.", "reading": [ref]}
     if source in (_BRONCHITIS, _COLD):
-        tips.append("Use a clean cool-mist humidifier. Saline nasal spray may help a blocked nose.")
+        tips.append("Try a clean cool-mist humidifier.")
+        if re.search(r"\b(?:runny nose|blocked nose|stuffy nose|nasal congestion|nose watering)\b", symptoms, re.I):
+            tips.append("Try saline nasal spray for your nasal symptoms.")
         if patient.get("allergies") == [] and re.search(r"\bcough(?:ing)?\b", symptoms, re.I):
             tips.append("Pasteurized honey may help soothe the cough.")
     # Let the existing clinician model prioritize relevant guidance. It can

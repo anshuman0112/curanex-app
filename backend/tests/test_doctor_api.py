@@ -283,6 +283,8 @@ def test_home_remedies_followup_during_outage(client, key):
             return client.post("/doctor/ask", json=req, headers=key).json()
         result = ask()
         assert "humidifier" in result["answer"][0]["text"]
+        assert "saline" in result["answer"][0]["text"]
+        assert "soup" not in result["answer"][0]["text"]
         assert "honey" in result["answer"][0]["text"]
         assert result["answer"][0]["sources"][0]["source"] == "CDC"
         assert "breathing" in result["note"]
